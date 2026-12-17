@@ -4,14 +4,16 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>"¥"+n.toLocaleString("ja-JP");
 const SHEET_URL="https://docs.google.com/spreadsheets/d/"+CFG.SHEET_ID+"/edit";
-const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500"};
+const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:G2000",sales:"ろかぽり営業!A1:M1000"};
+const ROWTABLES=["approvals","stock","sales"];
 const DROP={projects:[],tasks:["カレンダー予定ID"],leads:["担当者","メール","名刺枚数"]};
 const S={view:"dashboard",data:null,user:"",token:"",exp:0,status:"login",msg:"",at:null,
- pj:{q:"",st:"all",kb:"all",sort:"期限",d:1},ld:{q:"",st:"all",pr:"all",sort:"優先度",d:1},tk:{st:"open",who:"all",q:""}};
-const NAV=[["dashboard","ダッシュボード"],["projects","案件一覧"],["leads","営業リード"],["tasks","タスク"]];
-const TITLE=Object.fromEntries(NAV);
+ pj:{q:"",st:"all",kb:"all",sort:"期限",d:1},sl:{q:"",st:"all"},cal:null,sk:{q:""},ap:{who:"me"},jd:null,ld:{q:"",st:"all",pr:"all",sort:"優先度",d:1},tk:{st:"open",who:"all",q:""}};
+const NAVG=[["案件・営業",[["dashboard","📊 ダッシュボード"],["projects","📁 案件一覧"],["leads","🤝 営業リード"],["sales","🗳️ ろかぽり営業"],["tasks","✅ タスク"],["calendar","📅 カレンダー"]]],["業務",[["approvals","📝 承認"],["stock","📦 在庫管理"]]]];
+const ADMINNAV=["admin","👑 管理（admin）"];
+const TITLE={};NAVG.forEach(g=>g[1].forEach(([k,l])=>TITLE[k]=l));TITLE.admin=ADMINNAV[1];
 
-const D=()=>S.data||{projects:[],tasks:[],leads:[]};
+const D=()=>Object.assign({projects:[],tasks:[],leads:[],approvals:[],stock:[],sales:[]},S.data||{});
 const amount=p=>Number(String(p["想定金額（税抜・円）"]||"").replace(/[^\d]/g,""))||0;
 const dateOf=s=>{const m=String(s||"").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
 const ymd=d=>d?`${d.getMonth()+1}/${d.getDate()}`:"";
@@ -29,6 +31,12 @@ function toObjs(values,drop){
  for(const r of values.slice(1)){const o={};h.forEach((k,i)=>{if(k&&!drop.includes(k))o[k]=String(r[i]==null?"":r[i]).trim()});if(Object.values(o).some(Boolean))out.push(o)}
  return out;
 }
+function toRows(values){
+ if(!Array.isArray(values)||values.length<2)return [];
+ const h=values[0].map(x=>String(x||"").trim()),out=[];
+ values.slice(1).forEach((r,i)=>{const o={_row:i+2};h.forEach((k,j)=>{if(k)o[k]=String(r[j]==null?"":r[j]).trim()});if(Object.keys(o).some(k=>k!=="_row"&&o[k]))out.push(o)});
+ return out;
+}
 const countBy=(a,k)=>{const m={};a.forEach(x=>{const v=x[k]||"（未設定）";m[v]=(m[v]||0)+1});return Object.entries(m).sort((a,b)=>b[1]-a[1])};
 const uniq=(a,k)=>[...new Set(a.map(x=>x[k]).filter(Boolean))];
 const hb=(rows,max)=>rows.map(([l,n])=>`<div class="hb"><span>${esc(l)}</span><div class="bar"><i style="width:${max?n/max*100:0}%"></i></div><span>${n}</span></div>`).join("");
@@ -41,7 +49,7 @@ function initAuth(){
  if(!(window.google&&google.accounts&&google.accounts.oauth2)){setTimeout(initAuth,300);return}
  tokenClient=google.accounts.oauth2.initTokenClient({
   client_id:CFG.CLIENT_ID,
-  scope:"https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/userinfo.email",
+  scope:"https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email",
   callback:async r=>{
    if(r.error){S.status=S.token?"expired":"login";S.msg=r.error==="access_denied"?"ログインが許可されませんでした。":"ログインできませんでした。もう一度お試しください。";return render()}
    S.token=r.access_token;S.exp=Date.now()+(+r.expires_in||3600)*1000-60000;
@@ -69,7 +77,7 @@ async function load(){
   if(r.status===403||r.status===404){S.status="denied";S.data=null;return render()}
   if(!r.ok)throw new Error(r.status);
   const j=await r.json(),k=Object.keys(RANGES);
-  const d={};k.forEach((key,i)=>d[key]=toObjs((j.valueRanges[i]||{}).values,DROP[key]));
+  const d={};k.forEach((key,i)=>d[key]=ROWTABLES.includes(key)?toRows((j.valueRanges[i]||{}).values):toObjs((j.valueRanges[i]||{}).values,DROP[key]));
   S.data=d;S.at=new Date();S.status="ok";S.msg="";
  }catch(e){S.status=S.data?"ok":"error";S.msg="読み込めませんでした。しばらくしてからもう一度お試しください。"}
  render();
@@ -89,7 +97,7 @@ function vDashboard(){
  const soon=open.filter(t=>{const n=days(dateOf(t["期限"]));return n!=null&&n<=7}).sort((a,b)=>dateOf(a["期限"])-dateOf(b["期限"]));
  const over=open.filter(t=>{const n=days(dateOf(t["期限"]));return n!=null&&n<0}).length;
  const stg=countBy(P,"ステージ"),kb=countBy(P,"区分");
- return `<div class="grid kpis">
+ return adminAlert()+`<div class="grid kpis">
  <div class="card kpi"><small>進行中の案件</small><b>${act.length}</b><span>全${P.length}件中</span></div>
  <div class="card kpi"><small>想定金額（進行中）</small><b>${yen(sum)}</b><span>税抜・金額入力のある案件のみ</span></div>
  <div class="card kpi"><small>未完了のタスク</small><b>${open.length}</b><span style="color:${over?"var(--crit)":"inherit"}">期限超過 ${over}件</span></div>
@@ -129,17 +137,187 @@ function vTasks(){
  return `<div class="sel"><input id="tkq" placeholder="案件名・タスクで検索" value="${esc(f.q)}"><select id="tks"><option value="open" ${f.st==="open"?"selected":""}>未完了（未着手・対応中）</option><option value="all" ${f.st==="all"?"selected":""}>すべて</option>${["完了","不要"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select><select id="tkw"><option value="all">全員</option>${uniq(T,"担当").map(s=>`<option ${f.who===s?"selected":""}>${esc(s)}</option>`).join("")}</select><span class="note" style="margin:0">${rows.length}件。期限の近い順。</span></div>
  <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>期限</th><th>案件</th><th>タスク</th><th>担当</th><th>状態</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${dueP(dateOf(t["期限"]))||esc(t["期限"])}<div class="lock">${esc(t["時刻"])}</div></td><td><div class="clip">${esc(t["案件名"])}</div></td><td><div class="clip" style="min-width:260px">${esc(t["タスク"])}</div></td><td>${esc(t["担当"])}</td><td>${pill(t["状態"]||"—",sp(t["状態"]))}</td></tr>`).join("")||'<tr><td colspan="5" class="lock">該当するタスクがありません</td></tr>'}</tbody></table></div><p class="note">表示のみです。状態の更新はスプレッドシートで行ってください。</p>`;
 }
-const VIEWS={dashboard:vDashboard,projects:vProjects,leads:vLeads,tasks:vTasks};
+
+/* ---- 書き込み（承認・在庫・ろかぽり営業） ---- */
+const SHEETS="https://sheets.googleapis.com/v4/spreadsheets/"+CFG.SHEET_ID,enc=encodeURIComponent;
+const p2=n=>String(n).padStart(2,"0");
+const nowStr=()=>{const d=new Date();return `${d.getFullYear()}/${p2(d.getMonth()+1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
+const stamp=()=>{const d=new Date();return `${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`};
+const isAdmin=()=>(CFG.ADMIN_EMAILS||[]).map(x=>String(x).toLowerCase()).includes((S.user||"").toLowerCase());
+const num=s=>{const t=String(s==null?"":s).replace(/[,，¥円\s]/g,"");return t===""?NaN:Number(t)};
+const numOrEmpty=s=>{const n=num(s);return isNaN(n)?"":n};
+const slash=s=>String(s||"").replace(/-/g,"/");
+const pendingOf=()=>D().approvals.filter(a=>(a["状態"]||"申請中")==="申請中");
+async function api(path,opt){
+ if(Date.now()>S.exp){S.status="expired";S.msg="ログインの有効期限が切れました。";render();throw new Error("expired")}
+ const r=await fetch(SHEETS+path,Object.assign({headers:{Authorization:"Bearer "+S.token,"Content-Type":"application/json"}},opt||{}));
+ if(r.status===401){S.status="expired";S.msg="ログインの有効期限が切れました。";render();throw new Error("expired")}
+ if(r.status===403)throw new Error("noedit");
+ if(!r.ok)throw new Error("http"+r.status);
+ return r.json();
+}
+const appendRow=(tab,row)=>api(`/values/${enc(tab+"!A1")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,{method:"POST",body:JSON.stringify({values:[row]})});
+const putRow=(a1,row)=>api(`/values/${enc(a1)}?valueInputOption=RAW`,{method:"PUT",body:JSON.stringify({values:[row]})});
+const getRow=a1=>api(`/values/${enc(a1)}`);
+const failMsg=e=>e.message==="noedit"?"書き込み権限がありません。管理者にスプレッドシートの編集権限を依頼してください。":e.message==="expired"?"ログインの有効期限が切れました。再ログインしてください。":"保存できませんでした。もう一度お試しください。";
+const cut=(v,n)=>String(v==null?"":v).slice(0,n||1000);
+
+const SL_ST=["新規","接触済","提案中","見積提出","受注","見送り"];
+const FORMS={
+ approval:{title:"承認を申請する",btn:"申請する",req:["件名"],
+  fields:[["種別","select",["見積・請求書","経費・支払い","制作物の公開・納品","案件のステージ変更・受注"]],["件名","text"],["関連案件","pj"],["金額（税抜・円）","text"],["内容・リンク","area"]],
+  save:v=>appendRow("承認",["AP-"+stamp(),nowStr(),v["種別"],cut(v["件名"],200),v["関連案件"],numOrEmpty(v["金額（税抜・円）"]),S.user,cut(v["内容・リンク"],2000)])},
+ stock:{title:"在庫を記入する",btn:"記入する",req:["品目","数量"],
+  fields:[["品目","item"],["区分","select",["入庫","出庫","棚卸調整"]],["数量","text"],["案件・保管場所","text"],["メモ","text"]],
+  check:v=>{const q=num(v["数量"]);if(isNaN(q)||q===0)return "数量は0以外の数字で入力してください。";if(v["区分"]!=="棚卸調整"&&q<0)return "入庫・出庫の数量はプラスで入力してください（棚卸調整のみマイナス可）。";return ""},
+  save:v=>appendRow("在庫",[nowStr(),cut(v["品目"],100),v["区分"],num(v["数量"]),cut(v["案件・保管場所"],200),S.user,cut(v["メモ"],500)])},
+ sales:{title:"ろかぽり営業を追加",btn:"追加する",req:["相手（氏名・陣営）"],
+  fields:[["相手（氏名・陣営）","text"],["区分","select",["候補者・予定候補者","現職議員","後援会・陣営","政党・団体","その他"]],["地域・選挙","text"],["立場","select",["不明","現職","新人","元職"]],["ステータス","select",SL_ST],["次のアクション","text"],["期限","date"],["見込み金額（税抜・円）","text"],["担当","text"],["メモ","area"]],
+  save:v=>appendRow("ろかぽり営業",[nowStr(),cut(v["相手（氏名・陣営）"],200),v["区分"],cut(v["地域・選挙"],200),v["立場"],v["ステータス"],cut(v["次のアクション"],500),slash(v["期限"]),numOrEmpty(v["見込み金額（税抜・円）"]),cut(v["担当"],100),cut(v["メモ"],2000),S.user,nowStr()])},
+ salesEdit:{title:"ろかぽり営業を更新",btn:"更新する",req:[],
+  fields:[["ステータス","select",SL_ST],["次のアクション","text"],["期限","date"],["見込み金額（税抜・円）","text"],["担当","text"],["メモ","area"]],
+  save:async(v,ctx)=>{
+   const cur=await getRow(`ろかぽり営業!A${ctx.row}:B${ctx.row}`),c=(cur.values||[[]])[0];
+   if((c[0]||"")!==ctx.a||(c[1]||"")!==ctx.b)throw new Error("stale");
+   return putRow(`ろかぽり営業!F${ctx.row}:M${ctx.row}`,[v["ステータス"],cut(v["次のアクション"],500),slash(v["期限"]),numOrEmpty(v["見込み金額（税抜・円）"]),cut(v["担当"],100),cut(v["メモ"],2000),ctx.by,nowStr()]);
+  }}
+};
+function stockSum(){const m={};D().stock.forEach(r=>{const q=num(r["数量"]);if(!r["品目"]||isNaN(q))return;const o=m[r["品目"]]||(m[r["品目"]]={n:0,last:""});o.n+=r["区分"]==="出庫"?-q:q;if((r["日時"]||"")>o.last)o.last=r["日時"]});return m}
+function fieldHtml(f,i,v){
+ const [label,type,opts]=f,id="ff"+i,lab=`<label for="${id}">${esc(label)}</label>`;let c;
+ v=v==null?"":v;
+ if(type==="select")c=`<select id="${id}">${opts.map(o=>`<option ${v===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
+ else if(type==="pj")c=`<select id="${id}"><option value="">（なし）</option>${D().projects.map(p=>`<option ${v===p["案件名"]?"selected":""}>${esc(p["案件名"])}</option>`).join("")}</select>`;
+ else if(type==="area")c=`<textarea id="${id}" style="min-height:80px">${esc(v)}</textarea>`;
+ else if(type==="date")c=`<input id="${id}" type="date" value="${esc(String(v).replace(/\//g,"-").replace(/-(\d)(?=-|$)/g,"-0$1"))}">`;
+ else if(type==="item")c=`<input id="${id}" list="items" value="${esc(v)}" autocomplete="off"><datalist id="items">${Object.keys(stockSum()).map(k=>`<option value="${esc(k)}">`).join("")}</datalist>`;
+ else c=`<input id="${id}" value="${esc(v)}" autocomplete="off">`;
+ return `<div class="f">${lab}${c}</div>`;
+}
+let FCTX=null;
+function openForm(kind,init,ctx){
+ const F=FORMS[kind];if(!F)return;FCTX={kind,ctx};
+ $("#layer").innerHTML=`<div class="modal"><div><h2>${esc(F.title)}</h2>${F.fields.map((f,i)=>fieldHtml(f,i,(init||{})[f[0]])).join("")}<p class="lock" id="fmsg" style="color:var(--crit);margin:0 0 8px"></p><div class="acts"><button class="btn" id="fsubmit">${esc(F.btn)}</button><button class="btn o" data-close>キャンセル</button></div></div></div>`;
+}
+async function submitForm(){
+ if(!FCTX)return;const F=FORMS[FCTX.kind],v={};
+ F.fields.forEach((f,i)=>{const e=$("#ff"+i);v[f[0]]=e?String(e.value).trim():""});
+ const msg=$("#fmsg"),bad=F.req.find(k=>!v[k]);
+ if(bad){msg.textContent=`「${bad}」を入力してください。`;return}
+ const ck=F.check?F.check(v):"";if(ck){msg.textContent=ck;return}
+ const b=$("#fsubmit");b.disabled=true;
+ try{await F.save(v,FCTX.ctx);$("#layer").innerHTML="";FCTX=null;toast("保存しました");await load()}
+ catch(e){b.disabled=false;msg.textContent=e.message==="stale"?"他の人が先に行を変更したようです。画面を閉じて最新を読み込み直してください。":failMsg(e)}
+}
+function adminAlert(){
+ if(!isAdmin())return "";const n=pendingOf().length;
+ return n?`<div class="banner" style="background:#fff3d6;color:var(--warn);border-color:#f1dca4"><span>承認待ちが ${n} 件あります。</span><button class="btn sm" data-go="admin">開く</button></div>`:"";
+}
+function navHtml(){
+ const pend=pendingOf().length,btn=([k,l])=>`<button class="nav ${S.view===k?"on":""}" data-go="${k}">${l}${k==="admin"&&pend?` <span class="pill p-w">${pend}</span>`:""}</button>`;
+ return NAVG.map(([g,items])=>`<div class="grp">${g}</div>${items.map(btn).join("")}`).join("")+(isAdmin()?`<div class="grp">管理</div>${btn(ADMINNAV)}`:"");
+}
+const apSt=a=>a["状態"]||"申請中";
+const apP=s=>pill(s,{"申請中":"p-w","承認":"p-g","却下":"p-r"}[s]||"p-n");
+const apAmt=a=>{const n=num(a["金額（税抜・円）"]);return isNaN(n)?"—":yen(n)};
+function vApprovals(){
+ const A=D().approvals,f=S.ap;
+ const rows=[...A].filter(a=>f.who==="all"||(a["申請者"]||"").toLowerCase()===(S.user||"").toLowerCase()).reverse();
+ return `<div class="sel"><button class="btn" data-form="approval">＋ 承認を申請する</button><select id="apw"><option value="me" ${f.who==="me"?"selected":""}>自分の申請</option><option value="all" ${f.who==="all"?"selected":""}>すべての申請</option></select><span class="note" style="margin:0">${rows.length}件。承認・却下は代表が行います。</span></div>
+ <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>申請日時</th><th>種別</th><th>件名</th><th>金額</th><th>申請者</th><th>状態</th><th>コメント</th></tr></thead><tbody>${rows.map(a=>`<tr class="row" data-ap="${a._row}"><td>${esc(a["申請日時"])}</td><td>${esc(a["種別"])}</td><td><div class="clip">${esc(a["件名"])}</div></td><td>${apAmt(a)}</td><td>${esc((a["申請者"]||"").split("@")[0])}</td><td>${apP(apSt(a))}</td><td><div class="clip">${esc(a["コメント"])}</div></td></tr>`).join("")||'<tr><td colspan="7" class="lock">申請はまだありません</td></tr>'}</tbody></table></div>`;
+}
+function openAp(row){
+ const a=D().approvals.find(x=>x._row===row);if(!a)return;
+ $("#layer").innerHTML=`<div class="modal" data-close><div><h2>${esc(a["件名"])}</h2><dl class="kv"><dt>状態</dt><dd>${apP(apSt(a))}</dd><dt>種別</dt><dd>${esc(a["種別"])}</dd><dt>関連案件</dt><dd>${esc(a["関連案件"])||"—"}</dd><dt>金額（税抜）</dt><dd>${apAmt(a)}</dd><dt>申請者</dt><dd>${esc(a["申請者"])}</dd><dt>申請日時</dt><dd>${esc(a["申請日時"])}</dd><dt>内容・リンク</dt><dd>${esc(a["内容・リンク"])||"—"}</dd><dt>承認者</dt><dd>${esc(a["承認者"])||"—"}</dd><dt>判断日時</dt><dd>${esc(a["判断日時"])||"—"}</dd><dt>コメント</dt><dd>${esc(a["コメント"])||"—"}</dd></dl><div class="acts"><button class="btn o" data-copyap="${row}">Slack用にコピー</button><button class="btn" data-close>閉じる</button></div></div></div>`;
+}
+function vAdmin(){
+ if(!isAdmin())return '<div class="card">この画面は管理者のみ使えます。</div>';
+ const A=D().approvals,pend=pendingOf(),m=today().getMonth(),y=today().getFullYear();
+ const okM=A.filter(a=>a["状態"]==="承認"&&(()=>{const d=dateOf(a["判断日時"]);return d&&d.getMonth()===m&&d.getFullYear()===y})());
+ const sum=l=>l.reduce((t,a)=>t+(num(a["金額（税抜・円）"])||0),0);
+ const hist=A.filter(a=>apSt(a)!=="申請中").reverse().slice(0,30);
+ return `<div class="grid kpis"><div class="card kpi"><small>承認待ち</small><b>${pend.length}</b><span>${yen(sum(pend))}</span></div><div class="card kpi"><small>今月の承認</small><b>${okM.length}</b><span>${yen(sum(okM))}</span></div><div class="card kpi"><small>却下（全期間）</small><b>${A.filter(a=>a["状態"]==="却下").length}</b><span>&nbsp;</span></div><div class="card kpi"><small>ろかぽり営業（進行中）</small><b>${D().sales.filter(r=>!["受注","見送り"].includes(r["ステータス"])).length}</b><span>見込み ${yen(sum(D().sales.filter(r=>!["受注","見送り"].includes(r["ステータス"])).map(r=>({"金額（税抜・円）":r["見込み金額（税抜・円）"]}))))}</span></div></div>
+ <div class="card"><h2>承認待ち <span><a class="btn o sm" href="${SHEET_URL}#gid=7001" target="_blank" rel="noopener" style="text-decoration:none">承認タブを開く</a></span></h2>${pend.map(a=>`<div class="todo" style="align-items:flex-start;gap:12px;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>${esc(a["件名"])}</b> ${pill(a["種別"],"p-b")}<br><span class="lock">${esc(a["申請者"])}／${esc(a["申請日時"])}／${apAmt(a)}${a["関連案件"]?"／"+esc(a["関連案件"]):""}</span><br><span style="white-space:pre-wrap;word-break:break-word">${esc(a["内容・リンク"])}</span></span><span style="display:grid;gap:6px;min-width:220px"><input id="cm${a._row}" placeholder="コメント（却下は理由が必要）" style="border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit"><span><button class="btn sm" data-judge="ok" data-row="${a._row}">承認</button> <button class="btn o sm" data-judge="ng" data-row="${a._row}">却下</button></span></span></div>`).join("")||'<p class="lock">承認待ちはありません。</p>'}</div>
+ <div class="card" style="margin-top:14px"><h2>直近の判断（30件）</h2><div class="wrap" style="max-height:40vh"><table class="tbl"><thead><tr><th>判断日時</th><th>件名</th><th>金額</th><th>申請者</th><th>状態</th><th>コメント</th></tr></thead><tbody>${hist.map(a=>`<tr class="row" data-ap="${a._row}"><td>${esc(a["判断日時"])}</td><td><div class="clip">${esc(a["件名"])}</div></td><td>${apAmt(a)}</td><td>${esc((a["申請者"]||"").split("@")[0])}</td><td>${apP(apSt(a))}</td><td><div class="clip">${esc(a["コメント"])}</div></td></tr>`).join("")||'<tr><td colspan="6" class="lock">まだありません</td></tr>'}</tbody></table></div></div>
+ <p class="note">承認・却下の書き込みは、スプレッドシート側の保護設定で代表のアカウントだけに許可しています。</p>`;
+}
+function askJudge(row,ok){
+ const a=D().approvals.find(x=>x._row===row);if(!a||!isAdmin())return;
+ const c=(($("#cm"+row)||{}).value||"").trim();
+ if(!ok&&!c){toast("却下の理由をコメントに入力してください");return}
+ S.jd={row,ok,id:a["ID"],c};
+ $("#layer").innerHTML=`<div class="modal" data-close><div><h2>${ok?"承認":"却下"}しますか？</h2><dl class="kv"><dt>件名</dt><dd>${esc(a["件名"])}</dd><dt>金額（税抜）</dt><dd>${apAmt(a)}</dd><dt>申請者</dt><dd>${esc(a["申請者"])}</dd><dt>コメント</dt><dd>${esc(c)||"—"}</dd></dl><div class="acts"><button class="btn ${ok?"":"o"}" data-judgeok>${ok?"承認する":"却下する"}</button><button class="btn o" data-close>戻る</button></div></div></div>`;
+}
+async function doJudge(){
+ const j=S.jd;if(!j||!isAdmin())return;
+ try{
+  const cur=await getRow(`承認!A${j.row}:I${j.row}`),v=(cur.values||[[]])[0];
+  if((v[0]||"")!==j.id||(v[8]||"申請中")!=="申請中"){$("#layer").innerHTML="";S.jd=null;toast("この申請はすでに更新されています。最新を読み込みます");return load()}
+  await putRow(`承認!I${j.row}:L${j.row}`,[j.ok?"承認":"却下",S.user,nowStr(),j.c]);
+  $("#layer").innerHTML="";S.jd=null;toast(j.ok?"承認しました":"却下しました");await load();
+ }catch(e){toast(failMsg(e))}
+}
+function vStock(){
+ const sum=stockSum(),q=S.sk.q,items=Object.entries(sum).filter(([k])=>!q||k.includes(q)).sort((a,b)=>a[0]>b[0]?1:-1);
+ const hist=[...D().stock].reverse().filter(r=>!q||(r["品目"]||"").includes(q)).slice(0,60);
+ return `<div class="sel"><button class="btn" data-form="stock">＋ 入庫・出庫を記入</button><input id="skq" placeholder="品目で検索" value="${esc(q)}"><span class="note" style="margin:0">入庫・出庫・棚卸調整を記録すると、現在庫を自動で計算します。</span></div>
+ <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,3fr)"><div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>品目</th><th>現在庫</th><th>最終記入</th><th></th></tr></thead><tbody>${items.map(([k,o])=>`<tr><td>${esc(k)}</td><td><b style="color:${o.n<0?"var(--crit)":"inherit"}">${o.n}</b></td><td>${esc(o.last)}</td><td><button class="btn o sm" data-form="stock" data-item="${esc(k)}">記入</button></td></tr>`).join("")||'<tr><td colspan="4" class="lock">まだ記録がありません。最初の入庫を記入してください。</td></tr>'}</tbody></table></div>
+ <div class="card wrap" style="padding:0;max-height:60vh"><table class="tbl"><thead><tr><th>日時</th><th>品目</th><th>区分</th><th>数量</th><th>案件・場所</th><th>記入者</th></tr></thead><tbody>${hist.map(r=>`<tr><td style="white-space:nowrap">${esc(r["日時"])}</td><td style="white-space:nowrap">${esc(r["品目"])}</td><td>${pill(r["区分"]||"—",{"入庫":"p-g","出庫":"p-w","棚卸調整":"p-b"}[r["区分"]]||"p-n")}</td><td>${esc(r["数量"])}</td><td><div class="clip" style="min-width:120px">${esc(r["案件・保管場所"])}</div></td><td>${esc((r["記入者"]||"").split("@")[0])}</td></tr>`).join("")||'<tr><td colspan="6" class="lock">履歴はありません</td></tr>'}</tbody></table></div></div>`;
+}
+function vSales(){
+ const f=S.sl,R=D().sales,sp=s=>({"新規":"p-n","接触済":"p-b","提案中":"p-w","見積提出":"p-w","受注":"p-g","見送り":"p-r"}[s]||"p-n");
+ const rows=[...R].reverse().filter(r=>(f.st==="all"||r["ステータス"]===f.st)&&(!f.q||((r["相手（氏名・陣営）"]||"")+(r["地域・選挙"]||"")+(r["担当"]||"")).includes(f.q)));
+ const open=R.filter(r=>!["受注","見送り"].includes(r["ステータス"]));
+ return `<p class="note" style="margin:0 0 10px">${SL_ST.map(s=>`${s} ${R.filter(r=>r["ステータス"]===s).length}`).join("　／　")}　｜　進行中の見込み ${yen(open.reduce((t,r)=>t+(num(r["見込み金額（税抜・円）"])||0),0))}</p>
+ <div class="sel"><button class="btn" data-form="sales">＋ 追加する</button><input id="slq" placeholder="相手・地域・担当で検索" value="${esc(f.q)}"><select id="sls"><option value="all">すべてのステータス</option>${SL_ST.map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select><span class="note" style="margin:0">${rows.length}件。行を押すと更新できます。</span></div>
+ <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>相手</th><th>区分</th><th>地域・選挙</th><th>ステータス</th><th>次のアクション</th><th>期限</th><th>見込み金額</th><th>担当</th></tr></thead><tbody>${rows.map(r=>`<tr class="row" data-sales="${r._row}"><td><div class="clip">${esc(r["相手（氏名・陣営）"])}</div><div class="lock">${esc(r["立場"])}</div></td><td>${esc(r["区分"])}</td><td><div class="clip" style="min-width:120px">${esc(r["地域・選挙"])}</div></td><td>${pill(r["ステータス"]||"—",sp(r["ステータス"]))}</td><td><div class="clip">${esc(r["次のアクション"])}</div></td><td>${dueP(dateOf(r["期限"]))||"—"}</td><td>${num(r["見込み金額（税抜・円）"])?yen(num(r["見込み金額（税抜・円）"])):"—"}</td><td>${esc(r["担当"])}</td></tr>`).join("")||'<tr><td colspan="8" class="lock">まだありません。右上の「追加する」から記入してください。</td></tr>'}</tbody></table></div>`;
+}
+function openSales(row){
+ const r=D().sales.find(x=>x._row===row);if(!r)return;
+ openForm("salesEdit",{"ステータス":r["ステータス"],"次のアクション":r["次のアクション"],"期限":r["期限"],"見込み金額（税抜・円）":r["見込み金額（税抜・円）"],"担当":r["担当"],"メモ":r["メモ"]},{row,a:r["登録日時"],b:r["相手（氏名・陣営）"],by:r["記入者"]||S.user});
+ const h=$("#layer h2");if(h)h.textContent=r["相手（氏名・陣営）"]+" を更新";
+}
+
+/* ---- カレンダー ---- */
+const CAL_K={task:["✅","タスク","c-t"],pj:["📁","案件","c-p"],sl:["🗳️","ろかぽり営業","c-s"]};
+function calItems(){
+ const out=[],P=D();
+ P.tasks.filter(isOpen).forEach(t=>{const d=dateOf(t["期限"]);if(d)out.push({d,k:"task",t:(t["案件名"]?"["+t["案件名"].slice(0,10)+"] ":"")+(t["タスク"]||""),who:t["担当"]})});
+ P.projects.filter(p=>p["ステージ"]!=="完了").forEach(p=>{const d=dateOf(p["期限"]);if(d)out.push({d,k:"pj",t:p["案件名"],who:p["担当"],sub:p["次のアクション"]})});
+ P.sales.filter(r=>!["受注","見送り"].includes(r["ステータス"])).forEach(r=>{const d=dateOf(r["期限"]);if(d)out.push({d,k:"sl",t:r["相手（氏名・陣営）"],who:r["担当"],sub:r["次のアクション"]})});
+ return out;
+}
+const dkey=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
+function calState(){if(!S.cal){const n=today();S.cal={y:n.getFullYear(),m:n.getMonth(),show:{task:true,pj:true,sl:true}}}return S.cal}
+function vCalendar(){
+ const c=calState(),all=calItems().filter(x=>c.show[x.k]),by={};
+ all.forEach(x=>{(by[dkey(x.d)]=by[dkey(x.d)]||[]).push(x)});
+ const first=new Date(c.y,c.m,1),start=new Date(c.y,c.m,1-first.getDay()),tk=dkey(today());
+ let cells="";
+ for(let i=0;i<42;i++){
+  const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),k=dkey(d),it=by[k]||[],out=d.getMonth()!==c.m;
+  cells+=`<div class="cd ${out?"out":""} ${k===tk?"today":""} ${d.getDay()===0?"sun":""} ${d.getDay()===6?"sat":""}" data-day="${k}"><b>${d.getDate()}</b>${it.slice(0,3).map(x=>`<span class="chip ${CAL_K[x.k][2]}">${CAL_K[x.k][0]} ${esc(x.t)}</span>`).join("")}${it.length>3?`<small>ほか${it.length-3}件</small>`:""}</div>`;
+ }
+ return `<div class="sel"><button class="btn o" data-calnav="-1">◀ 前の月</button><b style="font-size:18px;min-width:120px;text-align:center">${c.y}年${c.m+1}月</b><button class="btn o" data-calnav="1">次の月 ▶</button><button class="btn" data-calnav="0">今日へ</button>${Object.entries(CAL_K).map(([k,v])=>`<label class="chk"><input type="checkbox" data-calk="${k}" ${c.show[k]?"checked":""}>${v[0]} ${v[1]}</label>`).join("")}</div>
+ <div class="card cal"><div class="cw"><span class="sun">日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span class="sat">土</span></div><div class="cg">${cells}</div></div><p class="note">期限が入っている未完了のタスク・進行中の案件・ろかぽり営業を表示します。日付を押すと一覧が出ます。</p>`;
+}
+function openDay(k){
+ const it=calItems().filter(x=>dkey(x.d)===k),d=dateOf(k);
+ $("#layer").innerHTML=`<div class="modal" data-close><div><h2>📅 ${d.getMonth()+1}月${d.getDate()}日の予定</h2>${it.map(x=>`<div class="todo" style="align-items:flex-start"><span><span class="chip ${CAL_K[x.k][2]}">${CAL_K[x.k][0]} ${CAL_K[x.k][1]}</span><br><b>${esc(x.t)}</b><br><span class="lock">${esc(x.who||"")}${x.sub?"／"+esc(x.sub):""}</span></span></div>`).join("")||'<p class="lock">この日の予定はありません。</p>'}<div class="acts"><button class="btn" data-close>閉じる</button></div></div></div>`;
+}
+
+const VIEWS={calendar:vCalendar,dashboard:vDashboard,projects:vProjects,leads:vLeads,tasks:vTasks,sales:vSales,approvals:vApprovals,stock:vStock,admin:vAdmin};
 
 function loginView(){
  const m={noconfig:"設定ファイル（config.js）に、GoogleのOAuthクライアントIDがまだ入っていません。README の手順で設定してください。",denied:"このアカウントには、スプレッドシートの閲覧権限がありません。管理者に、シートの共有を依頼してください。",error:S.msg,expired:S.msg,login:S.msg}[S.status]||"";
- return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>L</i><div style="text-align:left"><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div><p style="margin:12px 0">会社のGoogleアカウントでログインしてください。スプレッドシートを見られる人だけが使えます。</p>${m?`<p class="lock" style="color:var(--crit)">${esc(m)}</p>`:""}${S.status==="noconfig"?"":`<button class="btn" id="loginBtn">Googleでログイン</button>`}${S.status==="denied"?`<p class="note">ログイン中: ${esc(S.user)} <button class="btn o sm" id="logoutBtn">別のアカウントで入る</button></p>`:""}</div></div>`;
+ return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>🌉</i><div style="text-align:left"><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div><p style="margin:12px 0">会社のGoogleアカウントでログインしてください。スプレッドシートを見られる人だけが使えます。</p>${m?`<p class="lock" style="color:var(--crit)">${esc(m)}</p>`:""}${S.status==="noconfig"?"":`<button class="btn" id="loginBtn">Googleでログイン</button>`}${S.status==="denied"?`<p class="note">ログイン中: ${esc(S.user)} <button class="btn o sm" id="logoutBtn">別のアカウントで入る</button></p>`:""}</div></div>`;
 }
 function render(){
  const root=$("#root");
  if(!S.token||S.status==="denied"||S.status==="noconfig"){root.innerHTML=loginView();return}
+ if(S.view==="admin"&&!isAdmin())S.view="dashboard";
  const ok=S.data;
- root.innerHTML=`<div class="app"><nav class="side"><div class="brand"><i>L</i><div><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div><div class="grp">案件・営業</div>${NAV.map(([k,l])=>`<button class="nav ${S.view===k?"on":""}" data-go="${k}">${l}</button>`).join("")}<div class="grp">データ</div><a class="nav" href="${SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">スプレッドシートを開く</a></nav>
+ root.innerHTML=`<div class="app"><nav class="side"><div class="brand"><i>🌉</i><div><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div>${navHtml()}<div class="grp">データ</div><a class="nav" href="${SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">スプレッドシートを開く</a></nav>
  <div class="main"><header class="top"><h1>${TITLE[S.view]}</h1><span class="who">更新 ${esc(fmtAt())}${S.status==="busy"?"（読み込み中…）":""} <button class="btn o sm" id="reload">今すぐ更新</button></span><span class="who">${esc(S.user)} <button class="btn o sm" id="logoutBtn">ログアウト</button></span></header>
  <main class="body" id="view">${S.status==="expired"?`<div class="banner"><span>${esc(S.msg)}</span><button class="btn sm" id="loginBtn">再ログイン</button></div>`:""}${S.status==="error"&&S.msg?`<div class="banner"><span>${esc(S.msg)}</span></div>`:""}${ok?VIEWS[S.view]():'<div class="card">読み込み中…</div>'}</main></div></div>`;
 }
@@ -150,6 +328,15 @@ function copy(t){try{navigator.clipboard.writeText(t).then(()=>toast("コピー�
 document.addEventListener("click",e=>{
  const t=e.target,q=s=>t.closest(s);let m;
  if(t.classList.contains("modal")||(t.dataset.close!==undefined&&t.tagName==="BUTTON")){$("#layer").innerHTML="";return}
+ if(m=q("[data-calnav]")){const c=calState(),v=+m.dataset.calnav;if(v===0){const n=today();c.y=n.getFullYear();c.m=n.getMonth()}else{c.m+=v;if(c.m<0){c.m=11;c.y--}if(c.m>11){c.m=0;c.y++}}render();return}
+ if(m=q("[data-day]")){openDay(m.dataset.day);return}
+ if(t.id==="fsubmit"){submitForm();return}
+ if(q("[data-judgeok]")){doJudge();return}
+ if(m=q("[data-judge]")){askJudge(+m.dataset.row,m.dataset.judge==="ok");return}
+ if(m=q("[data-form]")){const it=m.dataset.item;openForm(m.dataset.form,it?{"品目":it}:{"担当":(S.user||"").split("@")[0]});return}
+ if(m=q("[data-sales]")){openSales(+m.dataset.sales);return}
+ if(m=q("[data-copyap]")){const a=D().approvals.find(x=>x._row===+m.dataset.copyap);if(a)copy(`*承認依頼*（${a["種別"]}）\n件名: ${a["件名"]}\n金額: ${apAmt(a)}\n申請者: ${a["申請者"]}\n${SHEET_URL}#gid=7001`);return}
+ if(m=q("[data-ap]")){openAp(+m.dataset.ap);return}
  if(t.id==="loginBtn"){login();return}
  if(t.id==="logoutBtn"){logout();return}
  if(t.id==="reload"){load();return}
@@ -163,10 +350,13 @@ document.addEventListener("click",e=>{
 document.addEventListener("input",e=>{const t=e.target;
  if(t.id==="pjq"){S.pj.q=t.value;render();keep("pjq")}
  if(t.id==="ldq"){S.ld.q=t.value;render();keep("ldq")}
- if(t.id==="tkq"){S.tk.q=t.value;render();keep("tkq")}});
+ if(t.id==="tkq"){S.tk.q=t.value;render();keep("tkq")}
+ if(t.id==="slq"){S.sl.q=t.value;render();keep("slq")}
+ if(t.id==="skq"){S.sk.q=t.value;render();keep("skq")}});
 document.addEventListener("change",e=>{const t=e.target;
  if(t.id==="pjs"){S.pj.st=t.value;render()}if(t.id==="pjk"){S.pj.kb=t.value;render()}
  if(t.id==="lds"){S.ld.st=t.value;render()}if(t.id==="ldp"){S.ld.pr=t.value;render()}
+ if(t.dataset&&t.dataset.calk){calState().show[t.dataset.calk]=t.checked;render()}if(t.id==="sls"){S.sl.st=t.value;render()}if(t.id==="apw"){S.ap.who=t.value;render()}
  if(t.id==="tks"){S.tk.st=t.value;render()}if(t.id==="tkw"){S.tk.who=t.value;render()}});
 addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(VIEWS[h]&&h!==S.view){S.view=h;render()}});
 {const h=location.hash.slice(1);if(VIEWS[h])S.view=h}
