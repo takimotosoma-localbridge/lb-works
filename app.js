@@ -4,8 +4,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>"¥"+n.toLocaleString("ja-JP");
 const SHEET_URL="https://docs.google.com/spreadsheets/d/"+CFG.SHEET_ID+"/edit";
-const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:G2000",sales:"ろかぽり営業!A1:M1000",accounts:"アカウント!A1:F1000"};
-const ROWTABLES=["approvals","stock","sales","accounts"];
+const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:G2000",sales:"ろかぽり営業!A1:M1000",accounts:"アカウント!A1:F1000",presence:"在席!A1:F500"};
+const ROWTABLES=["approvals","stock","sales","accounts","presence"];
 const DROP={projects:[],tasks:["カレンダー予定ID"],leads:["担当者","メール","名刺枚数"]};
 const S={view:"dashboard",data:null,user:"",token:"",exp:0,status:"login",msg:"",at:null,
  pj:{q:"",st:"all",kb:"all",sort:"期限",d:1},sl:{q:"",st:"all"},cal:null,sk:{q:""},ap:{who:"me"},jd:null,ld:{q:"",st:"all",pr:"all",sort:"優先度",d:1},tk:{st:"open",who:"all",q:""}};
@@ -13,7 +13,7 @@ const NAVG=[["案件・営業",[["dashboard","📊 ダッシュボード"],["pro
 const ADMINNAV=["admin","👑 管理（admin）"];
 const TITLE={};NAVG.forEach(g=>g[1].forEach(([k,l])=>TITLE[k]=l));TITLE.admin=ADMINNAV[1];
 
-const D=()=>Object.assign({projects:[],tasks:[],leads:[],approvals:[],stock:[],sales:[],accounts:[]},S.data||{});
+const D=()=>Object.assign({projects:[],tasks:[],leads:[],approvals:[],stock:[],sales:[],accounts:[],presence:[]},S.data||{});
 const amount=p=>Number(String(p["想定金額（税抜・円）"]||"").replace(/[^\d]/g,""))||0;
 const dateOf=s=>{const m=String(s||"").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
 const ymd=d=>d?`${d.getMonth()+1}/${d.getDate()}`:"";
@@ -63,6 +63,7 @@ function initAuth(){
 }
 function login(){if(tokenClient)tokenClient.requestAccessToken({prompt:S.token?"":"select_account"})}
 function logout(){
+ try{beat(true,true)}catch(_){}
  try{if(S.token)google.accounts.oauth2.revoke(S.token,()=>{})}catch(_){}
  try{localStorage.removeItem("lb_login")}catch(_){}
  clearInterval(timer);S.token="";S.user="";S.data=null;S.status="login";S.msg="";render();
@@ -83,6 +84,7 @@ async function load(){
   if(ac==="none"&&!S.reqSent){S.reqSent=true;try{await appendRow("アカウント",[S.user,(S.user||"").split("@")[0],nowStr()])}catch(_){}S.status="pending"}
   else if(ac==="none"||ac==="pending")S.status="pending";
   else if(ac==="stopped")S.status="stopped";
+  if(S.status==="ok")beat();
  }catch(e){S.status=S.data?"ok":"error";S.msg="読み込めませんでした。しばらくしてからもう一度お試しください。"}
  render();
 }
@@ -220,9 +222,34 @@ function adminAlert(){
  if(!isAdmin())return "";const n=pendingOf().length+pendingAcc().length;
  return n?`<div class="banner" style="background:#fff3d6;color:var(--warn);border-color:#f1dca4"><span>承認待ちが ${n} 件あります。</span><button class="btn sm" data-go="admin">開く</button></div>`:"";
 }
+S.act=Date.now();
+["click","keydown","input","scroll","touchstart"].forEach(ev=>document.addEventListener(ev,()=>{S.act=Date.now()},{passive:true,capture:true}));
+let _mv=0;document.addEventListener("mousemove",()=>{const n=Date.now();if(n-_mv>5000){_mv=n;S.act=n}},{passive:true});
+let beatAt=0,beatBusy=false,beatNew=false;
+async function beat(force,off){
+ if(!S.token||!S.user||beatBusy)return;
+ const n=Date.now();if(!force&&n-beatAt<25000)return;
+ beatBusy=true;beatAt=n;
+ try{
+  const st=off?"オフライン":document.hidden?"離席":(n-S.act<120000?"作業中":"閲覧中");
+  const v=[S.user,(S.user||"").split("@")[0],TITLE[S.view]||S.view,st,nowStr(),n];
+  const me=D().presence.find(r=>(r["メール"]||"").toLowerCase()===S.user.toLowerCase());
+  if(me)await putRow(`在席!A${me._row}:F${me._row}`,v);
+  else if(!beatNew){beatNew=true;await appendRow("在席",v)}
+ }catch(_){}
+ beatBusy=false;
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)beat(true)});
+setInterval(()=>{if(S.status==="ok")beat()},45000);
+function presenceHtml(){
+ const n=Date.now(),on=D().presence.filter(r=>r["メール"]&&r["状態"]!=="オフライン"&&n-(+r["最終確認(ms)"]||0)<210000);
+ const col={"作業中":"#2fbf71","閲覧中":"#f5b83d","離席":"#b4c3d4"};
+ on.sort((a,b)=>(a["状態"]==="作業中"?0:1)-(b["状態"]==="作業中"?0:1));
+ return `<div class="grp">👥 いまログイン中（${on.length}）</div><div class="pres">${on.map(r=>`<div class="pr"><i style="background:${col[r["状態"]]||"#b4c3d4"}"></i><span><b>${esc(r["名前"]||r["メール"])}</b>${r["メール"].toLowerCase()===(S.user||"").toLowerCase()?"（あなた）":""}<small>${esc(r["状態"])}・${esc(r["見ているページ"]||"")}</small></span></div>`).join("")||'<div class="note" style="margin:6px 12px">いまは誰もいません</div>'}</div>`;
+}
 function navHtml(){
  const pend=pendingOf().length+pendingAcc().length,btn=([k,l])=>`<button class="nav ${S.view===k?"on":""}" data-go="${k}">${l}${k==="admin"&&pend?` <span class="pill p-w">${pend}</span>`:""}</button>`;
- return NAVG.map(([g,items])=>`<div class="grp">${g}</div>${items.map(btn).join("")}`).join("")+(isAdmin()?`<div class="grp">管理</div>${btn(ADMINNAV)}`:"");
+ return NAVG.map(([g,items])=>`<div class="grp">${g}</div>${items.map(btn).join("")}`).join("")+(isAdmin()?`<div class="grp">管理</div>${btn(ADMINNAV)}`:"")+presenceHtml();
 }
 const apSt=a=>a["状態"]||"申請中";
 const apP=s=>pill(s,{"申請中":"p-w","承認":"p-g","却下":"p-r"}[s]||"p-n");
@@ -350,7 +377,7 @@ function render(){
  <div class="main"><header class="top"><h1>${TITLE[S.view]}</h1><span class="who">更新 ${esc(fmtAt())}${S.status==="busy"?"（読み込み中…）":""} <button class="btn o sm" id="reload">今すぐ更新</button></span><span class="who">${esc(S.user)} <button class="btn o sm" id="logoutBtn">ログアウト</button></span></header>
  <main class="body" id="view">${S.status==="expired"?`<div class="banner"><span>${esc(S.msg)}</span><button class="btn sm" id="loginBtn">再ログイン</button></div>`:""}${S.status==="error"&&S.msg?`<div class="banner"><span>${esc(S.msg)}</span></div>`:""}${ok?VIEWS[S.view]():'<div class="card">読み込み中…</div>'}</main></div></div>`;
 }
-function go(v){S.view=v;location.hash=v;render();const b=$("#view");if(b)b.scrollTop=0}
+function go(v){S.view=v;setTimeout(()=>beat(true),0);location.hash=v;render();const b=$("#view");if(b)b.scrollTop=0}
 function keep(id){const e=$("#"+id);if(e){e.focus();try{e.setSelectionRange(e.value.length,e.value.length)}catch(_){}}}
 function copy(t){try{navigator.clipboard.writeText(t).then(()=>toast("コピーしました。Slackに貼り付けてください"),()=>toast("コピーできませんでした"))}catch(_){toast("コピーできませんでした")}}
 
