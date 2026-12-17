@@ -4,7 +4,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>"¥"+n.toLocaleString("ja-JP");
 const SHEET_URL="https://docs.google.com/spreadsheets/d/"+CFG.SHEET_ID+"/edit";
-const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:G2000",sales:"ろかぽり営業!A1:M1000",accounts:"アカウント!A1:F1000",presence:"在席!A1:F500"};
+const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:H2000",sales:"ろかぽり営業!A1:M1000",accounts:"アカウント!A1:F1000",presence:"在席!A1:F500"};
+const STK_CAT=["チラシ","ポスター","NFCタグ・グッズ","その他"];
 const ROWTABLES=["approvals","stock","sales","accounts","presence"];
 const DROP={projects:[],tasks:["カレンダー予定ID"],leads:["担当者","メール","名刺枚数"]};
 const S={view:"dashboard",data:null,user:"",token:"",exp:0,status:"login",msg:"",at:null,
@@ -177,9 +178,9 @@ const FORMS={
   fields:[["種別","select",["見積・請求書","経費・支払い","制作物の公開・納品","案件のステージ変更・受注"]],["件名","text"],["関連案件","pj"],["金額（税抜・円）","text"],["内容・リンク","area"]],
   save:v=>appendRow("承認",["AP-"+stamp(),nowStr(),v["種別"],cut(v["件名"],200),v["関連案件"],numOrEmpty(v["金額（税抜・円）"]),S.user,cut(v["内容・リンク"],2000)])},
  stock:{title:"在庫を記入する",btn:"記入する",req:["品目","数量"],
-  fields:[["品目","item"],["区分","select",["入庫","出庫","棚卸調整"]],["数量","text"],["案件・保管場所","text"],["メモ","text"]],
+  fields:[["分類","select",STK_CAT],["品目","item"],["区分","select",["入庫","出庫","棚卸調整"]],["数量","text"],["案件・保管場所","text"],["メモ","text"]],
   check:v=>{const q=num(v["数量"]);if(isNaN(q)||q===0)return "数量は0以外の数字で入力してください。";if(v["区分"]!=="棚卸調整"&&q<0)return "入庫・出庫の数量はプラスで入力してください（棚卸調整のみマイナス可）。";return ""},
-  save:v=>appendRow("在庫",[nowStr(),cut(v["品目"],100),v["区分"],num(v["数量"]),cut(v["案件・保管場所"],200),S.user,cut(v["メモ"],500)])},
+  save:v=>appendRow("在庫",[nowStr(),cut(v["品目"],100),v["区分"],num(v["数量"]),cut(v["案件・保管場所"],200),S.user,cut(v["メモ"],500),v["分類"]])},
  sales:{title:"ろかぽり営業を追加",btn:"追加する",req:["相手（氏名・陣営）"],
   fields:[["相手（氏名・陣営）","text"],["区分","select",["候補者・予定候補者","現職議員","後援会・陣営","政党・団体","その他"]],["地域・選挙","text"],["立場","select",["不明","現職","新人","元職"]],["ステータス","select",SL_ST],["次のアクション","text"],["期限","date"],["見込み金額（税抜・円）","text"],["担当","text"],["メモ","area"]],
   save:v=>appendRow("ろかぽり営業",[nowStr(),cut(v["相手（氏名・陣営）"],200),v["区分"],cut(v["地域・選挙"],200),v["立場"],v["ステータス"],cut(v["次のアクション"],500),slash(v["期限"]),numOrEmpty(v["見込み金額（税抜・円）"]),cut(v["担当"],100),cut(v["メモ"],2000),S.user,nowStr()])},
@@ -191,7 +192,7 @@ const FORMS={
    return putRow(`ろかぽり営業!F${ctx.row}:M${ctx.row}`,[v["ステータス"],cut(v["次のアクション"],500),slash(v["期限"]),numOrEmpty(v["見込み金額（税抜・円）"]),cut(v["担当"],100),cut(v["メモ"],2000),ctx.by,nowStr()]);
   }}
 };
-function stockSum(){const m={};D().stock.forEach(r=>{const q=num(r["数量"]);if(!r["品目"]||isNaN(q))return;const o=m[r["品目"]]||(m[r["品目"]]={n:0,last:""});o.n+=r["区分"]==="出庫"?-q:q;if((r["日時"]||"")>o.last)o.last=r["日時"]});return m}
+function stockSum(){const m={};D().stock.forEach(r=>{const q=num(r["数量"]);if(!r["品目"]||isNaN(q))return;const o=m[r["品目"]]||(m[r["品目"]]={n:0,last:"",cat:""});if(r["分類"])o.cat=r["分類"];o.n+=r["区分"]==="出庫"?-q:q;if((r["日時"]||"")>o.last)o.last=r["日時"]});return m}
 function fieldHtml(f,i,v){
  const [label,type,opts]=f,id="ff"+i,lab=`<label for="${id}">${esc(label)}</label>`;let c;
  v=v==null?"":v;
@@ -311,11 +312,15 @@ async function doJudge(){
  }catch(e){toast(failMsg(e))}
 }
 function vStock(){
- const sum=stockSum(),q=S.sk.q,items=Object.entries(sum).filter(([k])=>!q||k.includes(q)).sort((a,b)=>a[0]>b[0]?1:-1);
- const hist=[...D().stock].reverse().filter(r=>!q||(r["品目"]||"").includes(q)).slice(0,60);
- return `<div class="sel"><button class="btn" data-form="stock">＋ 入庫・出庫を記入</button><input id="skq" placeholder="品目で検索" value="${esc(q)}"><span class="note" style="margin:0">入庫・出庫・棚卸調整を記録すると、現在庫を自動で計算します。</span></div>
- <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,3fr)"><div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>品目</th><th>現在庫</th><th>最終記入</th><th></th></tr></thead><tbody>${items.map(([k,o])=>`<tr><td>${esc(k)}</td><td><b style="color:${o.n<0?"var(--crit)":"inherit"}">${o.n}</b></td><td>${esc(o.last)}</td><td><button class="btn o sm" data-form="stock" data-item="${esc(k)}">記入</button></td></tr>`).join("")||'<tr><td colspan="4" class="lock">まだ記録がありません。最初の入庫を記入してください。</td></tr>'}</tbody></table></div>
- <div class="card wrap" style="padding:0;max-height:60vh"><table class="tbl"><thead><tr><th>日時</th><th>品目</th><th>区分</th><th>数量</th><th>案件・場所</th><th>記入者</th></tr></thead><tbody>${hist.map(r=>`<tr><td style="white-space:nowrap">${esc(r["日時"])}</td><td style="white-space:nowrap">${esc(r["品目"])}</td><td>${pill(r["区分"]||"—",{"入庫":"p-g","出庫":"p-w","棚卸調整":"p-b"}[r["区分"]]||"p-n")}</td><td>${esc(r["数量"])}</td><td><div class="clip" style="min-width:120px">${esc(r["案件・保管場所"])}</div></td><td>${esc((r["記入者"]||"").split("@")[0])}</td></tr>`).join("")||'<tr><td colspan="6" class="lock">履歴はありません</td></tr>'}</tbody></table></div></div>`;
+ const sum=stockSum(),q=S.sk.q,cat=S.sk.cat||"all",cc=r=>r["分類"]||"その他";
+ const catOf=k=>(sum[k]&&sum[k].cat)||"その他";
+ const items=Object.entries(sum).filter(([k])=>(!q||k.includes(q))&&(cat==="all"||catOf(k)===cat)).sort((a,b)=>a[0]>b[0]?1:-1);
+ const hist=[...D().stock].reverse().filter(r=>(!q||(r["品目"]||"").includes(q))&&(cat==="all"||(r["分類"]||catOf(r["品目"]))===cat)).slice(0,60);
+ const cnt=c=>Object.keys(sum).filter(k=>catOf(k)===c).length;
+ const tabs=`<div class="sel" style="flex-wrap:wrap"><button class="btn ${cat==="all"?"":"o"} sm" data-skc="all">すべて ${Object.keys(sum).length}</button>${STK_CAT.map(c=>`<button class="btn ${cat===c?"":"o"} sm" data-skc="${esc(c)}">${c==="チラシ"?"📄 ":c==="ポスター"?"🖼️ ":c==="NFCタグ・グッズ"?"🏷️ ":"📦 "}${esc(c)} ${cnt(c)}</button>`).join("")}</div>`;
+ return tabs+`<div class="sel"><button class="btn" data-form="stock" data-cat="${cat==="all"?"":esc(cat)}">＋ 入庫・出庫を記入</button><input id="skq" placeholder="品目で検索" value="${esc(q)}"><span class="note" style="margin:0">入庫・出庫・棚卸調整を記録すると、現在庫を自動で計算します。</span></div>
+ <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,3fr)"><div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>分類</th><th>品目</th><th>現在庫</th><th>最終記入</th><th></th></tr></thead><tbody>${items.map(([k,o])=>`<tr><td>${pill(catOf(k),"p-b")}</td><td>${esc(k)}</td><td><b style="color:${o.n<0?"var(--crit)":"inherit"}">${o.n}</b></td><td>${esc(o.last)}</td><td><button class="btn o sm" style="white-space:nowrap" data-form="stock" data-item="${esc(k)}" data-cat="${esc(catOf(k))}">記入</button></td></tr>`).join("")||'<tr><td colspan="5" class="lock">まだ記録がありません。最初の入庫を記入してください。</td></tr>'}</tbody></table></div>
+ <div class="card wrap" style="padding:0;max-height:60vh"><table class="tbl"><thead><tr><th>日時</th><th>分類</th><th>品目</th><th>区分</th><th>数量</th><th>案件・場所</th><th>記入者</th></tr></thead><tbody>${hist.map(r=>`<tr><td style="white-space:nowrap">${esc(r["日時"])}</td><td style="white-space:nowrap">${esc(r["分類"]||catOf(r["品目"]))}</td><td style="white-space:nowrap">${esc(r["品目"])}</td><td>${pill(r["区分"]||"—",{"入庫":"p-g","出庫":"p-w","棚卸調整":"p-b"}[r["区分"]]||"p-n")}</td><td>${esc(r["数量"])}</td><td><div class="clip" style="min-width:120px">${esc(r["案件・保管場所"])}</div></td><td>${esc((r["記入者"]||"").split("@")[0])}</td></tr>`).join("")||'<tr><td colspan="7" class="lock">履歴はありません</td></tr>'}</tbody></table></div></div>`;
 }
 function vSales(){
  const f=S.sl,R=D().sales,sp=s=>({"新規":"p-n","接触済":"p-b","提案中":"p-w","見積提出":"p-w","受注":"p-g","見送り":"p-r"}[s]||"p-n");
@@ -392,7 +397,8 @@ document.addEventListener("click",e=>{
  if(t.id==="fsubmit"){submitForm();return}
  if(q("[data-judgeok]")){doJudge();return}
  if(m=q("[data-judge]")){askJudge(+m.dataset.row,m.dataset.judge==="ok");return}
- if(m=q("[data-form]")){const it=m.dataset.item;openForm(m.dataset.form,it?{"品目":it}:{"担当":(S.user||"").split("@")[0]});return}
+ if(m=q("[data-skc]")){S.sk.cat=m.dataset.skc;render();return}
+ if(m=q("[data-form]")){const it=m.dataset.item,ct=m.dataset.cat;openForm(m.dataset.form,it?{"品目":it,"分類":ct}:ct?{"分類":ct}:{"担当":(S.user||"").split("@")[0]});return}
  if(m=q("[data-sales]")){openSales(+m.dataset.sales);return}
  if(m=q("[data-copyap]")){const a=D().approvals.find(x=>x._row===+m.dataset.copyap);if(a)copy(`*承認依頼*（${a["種別"]}）\n件名: ${a["件名"]}\n金額: ${apAmt(a)}\n申請者: ${a["申請者"]}\n${SHEET_URL}#gid=7001`);return}
  if(m=q("[data-ap]")){openAp(+m.dataset.ap);return}
