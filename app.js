@@ -4,8 +4,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>"¥"+n.toLocaleString("ja-JP");
 const SHEET_URL="https://docs.google.com/spreadsheets/d/"+CFG.SHEET_ID+"/edit";
-const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:G2000",sales:"ろかぽり営業!A1:M1000"};
-const ROWTABLES=["approvals","stock","sales"];
+const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:G2000",sales:"ろかぽり営業!A1:M1000",accounts:"アカウント!A1:F1000"};
+const ROWTABLES=["approvals","stock","sales","accounts"];
 const DROP={projects:[],tasks:["カレンダー予定ID"],leads:["担当者","メール","名刺枚数"]};
 const S={view:"dashboard",data:null,user:"",token:"",exp:0,status:"login",msg:"",at:null,
  pj:{q:"",st:"all",kb:"all",sort:"期限",d:1},sl:{q:"",st:"all"},cal:null,sk:{q:""},ap:{who:"me"},jd:null,ld:{q:"",st:"all",pr:"all",sort:"優先度",d:1},tk:{st:"open",who:"all",q:""}};
@@ -13,7 +13,7 @@ const NAVG=[["案件・営業",[["dashboard","📊 ダッシュボード"],["pro
 const ADMINNAV=["admin","👑 管理（admin）"];
 const TITLE={};NAVG.forEach(g=>g[1].forEach(([k,l])=>TITLE[k]=l));TITLE.admin=ADMINNAV[1];
 
-const D=()=>Object.assign({projects:[],tasks:[],leads:[],approvals:[],stock:[],sales:[]},S.data||{});
+const D=()=>Object.assign({projects:[],tasks:[],leads:[],approvals:[],stock:[],sales:[],accounts:[]},S.data||{});
 const amount=p=>Number(String(p["想定金額（税抜・円）"]||"").replace(/[^\d]/g,""))||0;
 const dateOf=s=>{const m=String(s||"").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
 const ymd=d=>d?`${d.getMonth()+1}/${d.getDate()}`:"";
@@ -79,6 +79,10 @@ async function load(){
   const j=await r.json(),k=Object.keys(RANGES);
   const d={};k.forEach((key,i)=>d[key]=ROWTABLES.includes(key)?toRows((j.valueRanges[i]||{}).values):toObjs((j.valueRanges[i]||{}).values,DROP[key]));
   S.data=d;S.at=new Date();S.status="ok";S.msg="";
+  const ac=accessOf();
+  if(ac==="none"&&!S.reqSent){S.reqSent=true;try{await appendRow("アカウント",[S.user,(S.user||"").split("@")[0],nowStr()])}catch(_){}S.status="pending"}
+  else if(ac==="none"||ac==="pending")S.status="pending";
+  else if(ac==="stopped")S.status="stopped";
  }catch(e){S.status=S.data?"ok":"error";S.msg="読み込めませんでした。しばらくしてからもう一度お試しください。"}
  render();
 }
@@ -144,6 +148,9 @@ const p2=n=>String(n).padStart(2,"0");
 const nowStr=()=>{const d=new Date();return `${d.getFullYear()}/${p2(d.getMonth()+1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
 const stamp=()=>{const d=new Date();return `${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`};
 const isAdmin=()=>(CFG.ADMIN_EMAILS||[]).map(x=>String(x).toLowerCase()).includes((S.user||"").toLowerCase());
+const accRow=()=>D().accounts.find(a=>(a["メール"]||"").trim().toLowerCase()===(S.user||"").toLowerCase());
+const accessOf=()=>{if(isAdmin())return "ok";const r=accRow();if(!r)return "none";const t=r["状態"]||"";return t==="承認"?"ok":t==="停止"?"stopped":"pending"};
+const pendingAcc=()=>D().accounts.filter(a=>(a["状態"]||"")===""&&a["メール"]);
 const num=s=>{const t=String(s==null?"":s).replace(/[,，¥円\s]/g,"");return t===""?NaN:Number(t)};
 const numOrEmpty=s=>{const n=num(s);return isNaN(n)?"":n};
 const slash=s=>String(s||"").replace(/-/g,"/");
@@ -210,11 +217,11 @@ async function submitForm(){
  catch(e){b.disabled=false;msg.textContent=e.message==="stale"?"他の人が先に行を変更したようです。画面を閉じて最新を読み込み直してください。":failMsg(e)}
 }
 function adminAlert(){
- if(!isAdmin())return "";const n=pendingOf().length;
+ if(!isAdmin())return "";const n=pendingOf().length+pendingAcc().length;
  return n?`<div class="banner" style="background:#fff3d6;color:var(--warn);border-color:#f1dca4"><span>承認待ちが ${n} 件あります。</span><button class="btn sm" data-go="admin">開く</button></div>`:"";
 }
 function navHtml(){
- const pend=pendingOf().length,btn=([k,l])=>`<button class="nav ${S.view===k?"on":""}" data-go="${k}">${l}${k==="admin"&&pend?` <span class="pill p-w">${pend}</span>`:""}</button>`;
+ const pend=pendingOf().length+pendingAcc().length,btn=([k,l])=>`<button class="nav ${S.view===k?"on":""}" data-go="${k}">${l}${k==="admin"&&pend?` <span class="pill p-w">${pend}</span>`:""}</button>`;
  return NAVG.map(([g,items])=>`<div class="grp">${g}</div>${items.map(btn).join("")}`).join("")+(isAdmin()?`<div class="grp">管理</div>${btn(ADMINNAV)}`:"");
 }
 const apSt=a=>a["状態"]||"申請中";
@@ -239,7 +246,24 @@ function vAdmin(){
  return `<div class="grid kpis"><div class="card kpi"><small>承認待ち</small><b>${pend.length}</b><span>${yen(sum(pend))}</span></div><div class="card kpi"><small>今月の承認</small><b>${okM.length}</b><span>${yen(sum(okM))}</span></div><div class="card kpi"><small>却下（全期間）</small><b>${A.filter(a=>a["状態"]==="却下").length}</b><span>&nbsp;</span></div><div class="card kpi"><small>ろかぽり営業（進行中）</small><b>${D().sales.filter(r=>!["受注","見送り"].includes(r["ステータス"])).length}</b><span>見込み ${yen(sum(D().sales.filter(r=>!["受注","見送り"].includes(r["ステータス"])).map(r=>({"金額（税抜・円）":r["見込み金額（税抜・円）"]}))))}</span></div></div>
  <div class="card"><h2>承認待ち <span><a class="btn o sm" href="${SHEET_URL}#gid=7001" target="_blank" rel="noopener" style="text-decoration:none">承認タブを開く</a></span></h2>${pend.map(a=>`<div class="todo" style="align-items:flex-start;gap:12px;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>${esc(a["件名"])}</b> ${pill(a["種別"],"p-b")}<br><span class="lock">${esc(a["申請者"])}／${esc(a["申請日時"])}／${apAmt(a)}${a["関連案件"]?"／"+esc(a["関連案件"]):""}</span><br><span style="white-space:pre-wrap;word-break:break-word">${esc(a["内容・リンク"])}</span></span><span style="display:grid;gap:6px;min-width:220px"><input id="cm${a._row}" placeholder="コメント（却下は理由が必要）" style="border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit"><span><button class="btn sm" data-judge="ok" data-row="${a._row}">承認</button> <button class="btn o sm" data-judge="ng" data-row="${a._row}">却下</button></span></span></div>`).join("")||'<p class="lock">承認待ちはありません。</p>'}</div>
  <div class="card" style="margin-top:14px"><h2>直近の判断（30件）</h2><div class="wrap" style="max-height:40vh"><table class="tbl"><thead><tr><th>判断日時</th><th>件名</th><th>金額</th><th>申請者</th><th>状態</th><th>コメント</th></tr></thead><tbody>${hist.map(a=>`<tr class="row" data-ap="${a._row}"><td>${esc(a["判断日時"])}</td><td><div class="clip">${esc(a["件名"])}</div></td><td>${apAmt(a)}</td><td>${esc((a["申請者"]||"").split("@")[0])}</td><td>${apP(apSt(a))}</td><td><div class="clip">${esc(a["コメント"])}</div></td></tr>`).join("")||'<tr><td colspan="6" class="lock">まだありません</td></tr>'}</tbody></table></div></div>
+${accCard()}
  <p class="note">承認・却下の書き込みは、スプレッドシート側の保護設定で代表のアカウントだけに許可しています。</p>`;
+}
+function accCard(){
+ const A=D().accounts.filter(a=>a["メール"]),isA=a=>(CFG.ADMIN_EMAILS||[]).map(x=>x.toLowerCase()).includes((a["メール"]||"").toLowerCase());
+ const stp=a=>a["状態"]||"申請中",pl=a=>pill(stp(a),{"申請中":"p-w","承認":"p-g","停止":"p-r"}[stp(a)]||"p-n");
+ const act=a=>isA(a)?'<span class="note" style="margin:0">管理者</span>':stp(a)==="申請中"?`<button class="btn sm" data-acc="${a._row}:承認">承認</button> <button class="btn o sm" data-acc="${a._row}:停止">拒否</button>`:stp(a)==="承認"?`<button class="btn o sm" data-acc="${a._row}:停止">停止する</button>`:`<button class="btn sm" data-acc="${a._row}:承認">再承認</button>`;
+ const ord=[...A].sort((a,b)=>(stp(a)==="申請中"?0:1)-(stp(b)==="申請中"?0:1));
+ return `<div class="card" style="margin-top:14px"><h2>👥 アカウント承認 <span>申請中 ${pendingAcc().length}件</span></h2><div class="wrap" style="max-height:40vh"><table class="tbl"><thead><tr><th>メール</th><th>申請日時</th><th>状態</th><th>権限</th><th></th></tr></thead><tbody>${ord.map(a=>`<tr><td>${esc(a["メール"])}</td><td>${esc(a["申請日時"])}</td><td>${pl(a)}</td><td>${esc(a["権限"])||"—"}</td><td>${act(a)}</td></tr>`).join("")}</tbody></table></div><p class="note">初めてログインした人が自動で「申請中」に並びます。承認するとその人が使えるようになります。</p></div>`;
+}
+async function doAcc(row,st){
+ if(!isAdmin())return;
+ try{
+  const cur=await getRow(`アカウント!A${row}:F${row}`),v=(cur.values||[[]])[0],a=D().accounts.find(x=>x._row===row);
+  if(!a||(v[0]||"")!==a["メール"]){toast("行が変わっています。最新を読み込みます");return load()}
+  await putRow(`アカウント!D${row}:F${row}`,[st,a["権限"]||"メンバー",nowStr()]);
+  toast(st==="承認"?"承認しました":"停止にしました");await load();
+ }catch(e){toast(failMsg(e))}
 }
 function askJudge(row,ok){
  const a=D().approvals.find(x=>x._row===row);if(!a||!isAdmin())return;
@@ -308,6 +332,10 @@ function openDay(k){
 
 const VIEWS={calendar:vCalendar,dashboard:vDashboard,projects:vProjects,leads:vLeads,tasks:vTasks,sales:vSales,approvals:vApprovals,stock:vStock,admin:vAdmin};
 
+function gateView(){
+ const st=S.status==="stopped";
+ return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>🌉</i><div style="text-align:left"><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div><h2 style="margin:12px 0">${st?"このアカウントは利用停止中です":"アカウントの承認待ちです"}</h2><p>${st?"利用したい場合は、代表の滝本に連絡してください。":"利用申請を送りました。代表が承認すると、自動で使えるようになります（この画面は1分ごとに確認します）。急ぐときは滝本に連絡してください。"}</p><p class="note">ログイン中: ${esc(S.user)}</p><button class="btn o" id="logoutBtn">ログアウト</button></div></div>`;
+}
 function loginView(){
  const m={noconfig:"設定ファイル（config.js）に、GoogleのOAuthクライアントIDがまだ入っていません。README の手順で設定してください。",denied:"このアカウントには、スプレッドシートの閲覧権限がありません。管理者に、シートの共有を依頼してください。",error:S.msg,expired:S.msg,login:S.msg}[S.status]||"";
  return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>🌉</i><div style="text-align:left"><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div><p style="margin:12px 0">会社のGoogleアカウントでログインしてください。スプレッドシートを見られる人だけが使えます。</p>${m?`<p class="lock" style="color:var(--crit)">${esc(m)}</p>`:""}${S.status==="noconfig"?"":`<button class="btn" id="loginBtn">Googleでログイン</button>`}${S.status==="denied"?`<p class="note">ログイン中: ${esc(S.user)} <button class="btn o sm" id="logoutBtn">別のアカウントで入る</button></p>`:""}</div></div>`;
@@ -315,6 +343,7 @@ function loginView(){
 function render(){
  const root=$("#root");
  if(!S.token||S.status==="denied"||S.status==="noconfig"){root.innerHTML=loginView();return}
+ if(S.status==="pending"||S.status==="stopped"){root.innerHTML=gateView();return}
  if(S.view==="admin"&&!isAdmin())S.view="dashboard";
  const ok=S.data;
  root.innerHTML=`<div class="app"><nav class="side"><div class="brand"><i>🌉</i><div><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div>${navHtml()}<div class="grp">データ</div><a class="nav" href="${SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">スプレッドシートを開く</a></nav>
@@ -330,6 +359,7 @@ document.addEventListener("click",e=>{
  if(t.classList.contains("modal")||(t.dataset.close!==undefined&&t.tagName==="BUTTON")){$("#layer").innerHTML="";return}
  if(m=q("[data-calnav]")){const c=calState(),v=+m.dataset.calnav;if(v===0){const n=today();c.y=n.getFullYear();c.m=n.getMonth()}else{c.m+=v;if(c.m<0){c.m=11;c.y--}if(c.m>11){c.m=0;c.y++}}render();return}
  if(m=q("[data-day]")){openDay(m.dataset.day);return}
+ if(m=q("[data-acc]")){const [r,st]=m.dataset.acc.split(":");doAcc(+r,st);return}
  if(t.id==="fsubmit"){submitForm();return}
  if(q("[data-judgeok]")){doJudge();return}
  if(m=q("[data-judge]")){askJudge(+m.dataset.row,m.dataset.judge==="ok");return}
