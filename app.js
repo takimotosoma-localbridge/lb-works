@@ -11,12 +11,12 @@ const WK_ST=["素材待ち","制作中","確認中","納品"],WK_KIND=["動画",
 const DROP={projects:[],tasks:["カレンダー予定ID"],leads:["担当者","メール","名刺枚数"]};
 const S={view:"dashboard",data:null,user:"",token:"",exp:0,status:"login",msg:"",at:null,
  pj:{q:"",st:"all",kb:"all",sort:"期限",d:1},sl:{q:"",st:"all"},cal:null,sk:{q:""},ap:{who:"me"},jd:null,ld:{q:"",st:"all",pr:"all",sort:"優先度",d:1},tk:{st:"open",who:"all",q:""}};
-const NAVG=[["案件・営業",[["dashboard","📊 ダッシュボード"],["projects","📁 案件一覧"],["leads","🤝 営業リード"],["sales","🗳️ ろかぽり営業"],["tasks","✅ タスク"],["calendar","📅 カレンダー"]]],["業務",[["approvals","📝 承認"],["stock","📦 在庫管理"],["billing","💰 請求・入金"],["works","🎬 制作物"],["daily","📓 日報"]]]];
+const NAVG=[["案件・営業",[["dashboard","📊 ダッシュボード"],["projects","📁 案件一覧"],["leads","🤝 営業リード"],["sales","🗳️ ろかぽり営業"],["tasks","✅ タスク"],["alltasks","🏢 全社タスク"],["calendar","📅 カレンダー"]]],["業務",[["approvals","📝 承認"],["stock","📦 在庫管理"],["billing","💰 請求・入金"],["works","🎬 制作物"],["daily","📓 日報"]]]];
 const ADMINNAV=["admin","👑 管理（admin）"],ADMINNAV2=["history","🕘 変更履歴"];
 const TITLE={};NAVG.forEach(g=>g[1].forEach(([k,l])=>TITLE[k]=l));TITLE.admin=ADMINNAV[1];TITLE.history=ADMINNAV2[1];TITLE.search="🔎 検索結果";
 
-S.bl={st:"unpaid"};S.dy={range:"7"};S.wk={who:"all"};S.hs={q:"",tab:"all"};S.gq="";
-const D=()=>Object.assign({projects:[],tasks:[],leads:[],approvals:[],stock:[],sales:[],accounts:[],presence:[],billing:[],works:[],limits:[],daily:[],history:[]},S.data||{});
+S.al={st:"open",dept:"all",who:"all",q:""};S.bl={st:"unpaid"};S.dy={range:"7"};S.wk={who:"all"};S.hs={q:"",tab:"all"};S.gq="";
+const D=()=>Object.assign({alltasks:[],projects:[],tasks:[],leads:[],approvals:[],stock:[],sales:[],accounts:[],presence:[],billing:[],works:[],limits:[],daily:[],history:[]},S.data||{});
 const amount=p=>Number(String(p["想定金額（税抜・円）"]||"").replace(/[^\d]/g,""))||0;
 const dateOf=s=>{const m=String(s||"").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
 const ymd=d=>d?`${d.getMonth()+1}/${d.getDate()}`:"";
@@ -83,6 +83,7 @@ async function load(){
   if(!r.ok)throw new Error(r.status);
   const j=await r.json();
   const d={};k.forEach((key,i)=>d[key]=ROWTABLES.includes(key)?toRows((j.valueRanges[i]||{}).values):toObjs((j.valueRanges[i]||{}).values,DROP[key]));
+  try{const r2=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${CFG.COMPANY_SHEET_ID}/values/${encodeURIComponent("タスク!A1:I600")}`,{headers:{Authorization:"Bearer "+S.token}});d.alltasks=r2.ok?toObjs((await r2.json()).values,["情報源"]):((S.data&&S.data.alltasks)||[]);S.allErr=!r2.ok}catch(_){d.alltasks=(S.data&&S.data.alltasks)||[];S.allErr=true}
   S.data=d;S.at=new Date();S.status="ok";S.msg="";
   const ac=accessOf();
   if(ac==="none"&&!S.reqSent){S.reqSent=true;try{await appendRow("アカウント",[S.user,(S.user||"").split("@")[0],nowStr()])}catch(_){}S.status="pending"}
@@ -148,6 +149,16 @@ function vTasks(){
  <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>期限</th><th>案件</th><th>タスク</th><th>担当</th><th>状態</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${dueP(dateOf(t["期限"]))||esc(t["期限"])}<div class="lock">${esc(t["時刻"])}</div></td><td><div class="clip">${esc(t["案件名"])}</div></td><td><div class="clip" style="min-width:260px">${esc(t["タスク"])}</div></td><td>${esc(t["担当"])}</td><td>${pill(t["状態"]||"—",sp(t["状態"]))}</td></tr>`).join("")||'<tr><td colspan="5" class="lock">該当するタスクがありません</td></tr>'}</tbody></table></div><p class="note">表示のみです。状態の更新はスプレッドシートで行ってください。</p>`;
 }
 
+function vAllTasks(){
+ const f=S.al,T=D().alltasks;
+ let rows=T.filter(t=>(f.st==="all"||(f.st==="open"?isOpen(t):t["状態"]===f.st))&&(f.dept==="all"||t["部署"]===f.dept)&&(f.who==="all"||(t["担当"]||"").includes(f.who))&&(!f.q||((t["部署"]||"")+(t["テーマ"]||"")+(t["タスク"]||"")+(t["メモ"]||"")).includes(f.q)));
+ rows=[...rows].sort((a,b)=>(dateOf(a["期限"])||new Date(9e12))-(dateOf(b["期限"])||new Date(9e12)));
+ const sp=s=>({"完了":"p-g","対応中":"p-b","未着手":"p-w","不要":"p-n"}[s]||"p-n");
+ const who=[...new Set(T.flatMap(t=>(t["担当"]||"").split(/[・,、]/).map(x=>x.trim()).filter(Boolean)))];
+ const warn=S.allErr?'<p class="note" style="color:#c0392b">全社タスク管理シートを読み込めませんでした（閲覧権限がない可能性があります）。管理者に確認してください。</p>':"";
+ return warn+`<div class="sel"><input id="atq" placeholder="部署・テーマ・タスクで検索" value="${esc(f.q)}"><select id="atd"><option value="all">全部署</option>${uniq(T,"部署").map(s=>`<option ${f.dept===s?"selected":""}>${esc(s)}</option>`).join("")}</select><select id="ats"><option value="open" ${f.st==="open"?"selected":""}>未完了（未着手・対応中）</option><option value="all" ${f.st==="all"?"selected":""}>すべて</option>${["完了","不要"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select><select id="atw"><option value="all">全員</option>${who.map(s=>`<option ${f.who===s?"selected":""}>${esc(s)}</option>`).join("")}</select><span class="note" style="margin:0">${rows.length}件。期限の近い順。</span></div>
+ <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>期限</th><th>部署</th><th>テーマ</th><th>タスク</th><th>担当</th><th>状態</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${dueP(dateOf(t["期限"]))||esc(t["期限"])}</td><td><div class="clip">${esc(t["部署"])}</div></td><td><div class="clip">${esc(t["テーマ"])}</div></td><td><div class="clip" style="min-width:260px">${esc(t["タスク"])}</div></td><td>${esc(t["担当"])}</td><td>${pill(t["状態"]||"—",sp(t["状態"]))}</td></tr>`).join("")||'<tr><td colspan="6" class="lock">該当するタスクがありません</td></tr>'}</tbody></table></div><p class="note">全社タスク管理シートの内容です。表示のみ（更新はスプレッドシートで）。</p>`;
+}
 /* ---- 書き込み（承認・在庫・ろかぽり営業） ---- */
 const SHEETS="https://sheets.googleapis.com/v4/spreadsheets/"+CFG.SHEET_ID,enc=encodeURIComponent;
 const p2=n=>String(n).padStart(2,"0");
@@ -482,7 +493,7 @@ function vSearch(){
 }
 
 
-const VIEWS={calendar:vCalendar,dashboard:vDashboard,projects:vProjects,leads:vLeads,tasks:vTasks,sales:vSales,approvals:vApprovals,stock:vStock,billing:vBilling,works:vWorks,daily:vDaily,history:vHistory,search:vSearch,admin:vAdmin};
+const VIEWS={calendar:vCalendar,dashboard:vDashboard,projects:vProjects,leads:vLeads,tasks:vTasks,alltasks:vAllTasks,sales:vSales,approvals:vApprovals,stock:vStock,billing:vBilling,works:vWorks,daily:vDaily,history:vHistory,search:vSearch,admin:vAdmin};
 
 function gateView(){
  const st=S.status==="stopped";
@@ -539,6 +550,7 @@ document.addEventListener("input",e=>{const t=e.target;
  if(t.id==="pjq"){S.pj.q=t.value;render();keep("pjq")}
  if(t.id==="ldq"){S.ld.q=t.value;render();keep("ldq")}
  if(t.id==="tkq"){S.tk.q=t.value;render();keep("tkq")}
+ if(t.id==="atq"){S.al.q=t.value;render();keep("atq")}
  if(t.id==="slq"){S.sl.q=t.value;render();keep("slq")}
  if(t.id==="skq"){S.sk.q=t.value;render();keep("skq")}
  if(t.id==="hsq"){S.hs.q=t.value;render();keep("hsq")}
@@ -548,6 +560,7 @@ document.addEventListener("change",e=>{const t=e.target;
  if(t.id==="lds"){S.ld.st=t.value;render()}if(t.id==="ldp"){S.ld.pr=t.value;render()}
  if(t.dataset&&t.dataset.calk){calState().show[t.dataset.calk]=t.checked;render()}if(t.id==="sls"){S.sl.st=t.value;render()}if(t.id==="apw"){S.ap.who=t.value;render()}
  if(t.id==="bls"){S.bl.st=t.value;render()}if(t.id==="wkw"){S.wk.who=t.value;render()}if(t.id==="dyr"){S.dy.range=t.value;render()}if(t.id==="hst"){S.hs.tab=t.value;render()}if(t.id==="slo"){S.sl.o=t.value;render()}
+ if(t.id==="ats"){S.al.st=t.value;render()}if(t.id==="atd"){S.al.dept=t.value;render()}if(t.id==="atw"){S.al.who=t.value;render()}
  if(t.id==="tks"){S.tk.st=t.value;render()}if(t.id==="tkw"){S.tk.who=t.value;render()}});
 addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(VIEWS[h]&&h!==S.view){S.view=h;render()}});
 {const h=location.hash.slice(1);if(VIEWS[h])S.view=h}
