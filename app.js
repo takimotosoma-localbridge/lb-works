@@ -6,7 +6,7 @@ const yen=n=>"¥"+n.toLocaleString("ja-JP");
 const SHEET_URL="https://docs.google.com/spreadsheets/d/"+CFG.SHEET_ID+"/edit";
 const RANGES={projects:"案件一覧!A1:M200",tasks:"タスク!A1:I500",leads:"リード!A1:L500",approvals:"承認!A1:L1000",stock:"在庫!A1:H2000",sales:"ろかぽり営業!A1:N1000",accounts:"アカウント!A1:F1000",presence:"在席!A1:F500",billing:"請求!A1:L1000",works:"制作物!A1:K1000",limits:"在庫下限!A1:D500",daily:"日報!A1:G3000",history:"履歴!A1:E3000"};
 const STK_CAT=["チラシ","ポスター","NFCタグ・グッズ","その他"];
-const ROWTABLES=["approvals","stock","sales","accounts","presence","billing","works","limits","daily","history"];
+const ROWTABLES=["tasks","approvals","stock","sales","accounts","presence","billing","works","limits","daily","history"];
 const WK_ST=["素材待ち","制作中","確認中","納品"],WK_KIND=["動画","ポスター","チラシ","SNS投稿","その他"];
 const DROP={projects:[],tasks:["カレンダー予定ID"],leads:["担当者","メール","名刺枚数"]};
 const S={view:"dashboard",data:null,user:"",token:"",exp:0,status:"login",msg:"",at:null,
@@ -83,7 +83,7 @@ async function load(){
   if(!r.ok)throw new Error(r.status);
   const j=await r.json();
   const d={};k.forEach((key,i)=>d[key]=ROWTABLES.includes(key)?toRows((j.valueRanges[i]||{}).values):toObjs((j.valueRanges[i]||{}).values,DROP[key]));
-  try{const r2=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${CFG.COMPANY_SHEET_ID}/values/${encodeURIComponent("タスク!A1:I600")}`,{headers:{Authorization:"Bearer "+S.token}});d.alltasks=r2.ok?toObjs((await r2.json()).values,["情報源"]):((S.data&&S.data.alltasks)||[]);S.allErr=!r2.ok}catch(_){d.alltasks=(S.data&&S.data.alltasks)||[];S.allErr=true}
+  try{const r2=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${CFG.COMPANY_SHEET_ID}/values/${encodeURIComponent("タスク!A1:I600")}`,{headers:{Authorization:"Bearer "+S.token}});d.alltasks=r2.ok?toRows((await r2.json()).values):((S.data&&S.data.alltasks)||[]);S.allErr=!r2.ok}catch(_){d.alltasks=(S.data&&S.data.alltasks)||[];S.allErr=true}
   S.data=d;S.at=new Date();S.status="ok";S.msg="";
   const ac=accessOf();
   if(ac==="none"&&!S.reqSent){S.reqSent=true;try{await appendRow("アカウント",[S.user,(S.user||"").split("@")[0],nowStr()])}catch(_){}S.status="pending"}
@@ -146,7 +146,7 @@ function vTasks(){
  rows=[...rows].sort((a,b)=>(dateOf(a["期限"])||new Date(9e12))-(dateOf(b["期限"])||new Date(9e12)));
  const sp=s=>({"完了":"p-g","対応中":"p-b","未着手":"p-w","不要":"p-n"}[s]||"p-n");
  return `<div class="sel"><input id="tkq" placeholder="案件名・タスクで検索" value="${esc(f.q)}"><select id="tks"><option value="open" ${f.st==="open"?"selected":""}>未完了（未着手・対応中）</option><option value="all" ${f.st==="all"?"selected":""}>すべて</option>${["完了","不要"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select><select id="tkw"><option value="all">全員</option>${uniq(T,"担当").map(s=>`<option ${f.who===s?"selected":""}>${esc(s)}</option>`).join("")}</select><span class="note" style="margin:0">${rows.length}件。期限の近い順。</span></div>
- <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>期限</th><th>案件</th><th>タスク</th><th>担当</th><th>状態</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${dueP(dateOf(t["期限"]))||esc(t["期限"])}<div class="lock">${esc(t["時刻"])}</div></td><td><div class="clip">${esc(t["案件名"])}</div></td><td><div class="clip" style="min-width:260px">${esc(t["タスク"])}</div></td><td>${esc(t["担当"])}</td><td>${pill(t["状態"]||"—",sp(t["状態"]))}</td></tr>`).join("")||'<tr><td colspan="5" class="lock">該当するタスクがありません</td></tr>'}</tbody></table></div><p class="note">表示のみです。状態の更新はスプレッドシートで行ってください。</p>`;
+ <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>期限</th><th>案件</th><th>タスク</th><th>担当</th><th>状態</th><th></th></tr></thead><tbody>${rows.map(t=>`<tr><td>${dueP(dateOf(t["期限"]))||esc(t["期限"])}<div class="lock">${esc(t["時刻"])}</div></td><td><div class="clip">${esc(t["案件名"])}</div></td><td><div class="clip" style="min-width:260px">${esc(t["タスク"])}</div></td><td>${esc(t["担当"])}</td><td>${pill(t["状態"]||"—",sp(t["状態"]))}</td><td style="white-space:nowrap"><button class="btn o sm" data-tedit="main:${t._row}">編集</button>${isOpen(t)?` <button class="btn sm" data-tdone="main:${t._row}">完了</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="lock">該当するタスクがありません</td></tr>'}</tbody></table></div><p class="note">「編集」「完了」で更新できます（スプレッドシートにも反映されます）。</p>`;
 }
 
 function vAllTasks(){
@@ -157,7 +157,7 @@ function vAllTasks(){
  const who=[...new Set(T.flatMap(t=>(t["担当"]||"").split(/[・,、]/).map(x=>x.trim()).filter(Boolean)))];
  const warn=S.allErr?'<p class="note" style="color:#c0392b">全社タスク管理シートを読み込めませんでした（閲覧権限がない可能性があります）。管理者に確認してください。</p>':"";
  return warn+`<div class="sel"><input id="atq" placeholder="部署・テーマ・タスクで検索" value="${esc(f.q)}"><select id="atd"><option value="all">全部署</option>${uniq(T,"部署").map(s=>`<option ${f.dept===s?"selected":""}>${esc(s)}</option>`).join("")}</select><select id="ats"><option value="open" ${f.st==="open"?"selected":""}>未完了（未着手・対応中）</option><option value="all" ${f.st==="all"?"selected":""}>すべて</option>${["完了","不要"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select><select id="atw"><option value="all">全員</option>${who.map(s=>`<option ${f.who===s?"selected":""}>${esc(s)}</option>`).join("")}</select><span class="note" style="margin:0">${rows.length}件。期限の近い順。</span></div>
- <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>期限</th><th>部署</th><th>テーマ</th><th>タスク</th><th>担当</th><th>状態</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${dueP(dateOf(t["期限"]))||esc(t["期限"])}</td><td><div class="clip">${esc(t["部署"])}</div></td><td><div class="clip">${esc(t["テーマ"])}</div></td><td><div class="clip" style="min-width:260px">${esc(t["タスク"])}</div></td><td>${esc(t["担当"])}</td><td>${pill(t["状態"]||"—",sp(t["状態"]))}</td></tr>`).join("")||'<tr><td colspan="6" class="lock">該当するタスクがありません</td></tr>'}</tbody></table></div><p class="note">全社タスク管理シートの内容です。表示のみ（更新はスプレッドシートで）。</p>`;
+ <div class="card wrap" style="padding:0"><table class="tbl"><thead><tr><th>期限</th><th>部署</th><th>テーマ</th><th>タスク</th><th>担当</th><th>状態</th><th></th></tr></thead><tbody>${rows.map(t=>`<tr><td>${dueP(dateOf(t["期限"]))||esc(t["期限"])}</td><td><div class="clip">${esc(t["部署"])}</div></td><td><div class="clip">${esc(t["テーマ"])}</div></td><td><div class="clip" style="min-width:260px">${esc(t["タスク"])}</div></td><td>${esc(t["担当"])}</td><td>${pill(t["状態"]||"—",sp(t["状態"]))}</td><td style="white-space:nowrap"><button class="btn o sm" data-tedit="all:${t._row}">編集</button>${isOpen(t)?` <button class="btn sm" data-tdone="all:${t._row}">完了</button>`:""}</td></tr>`).join("")||'<tr><td colspan="7" class="lock">該当するタスクがありません</td></tr>'}</tbody></table></div><p class="note">全社タスク管理シートの内容です。「編集」「完了」で更新できます（編集権限が必要です）。</p>`;
 }
 /* ---- 書き込み（承認・在庫・ろかぽり営業） ---- */
 const SHEETS="https://sheets.googleapis.com/v4/spreadsheets/"+CFG.SHEET_ID,enc=encodeURIComponent;
@@ -188,11 +188,33 @@ const appendRow=async(tab,row)=>{const r=await rawAppend(tab,row);logw(tab,"追�
 const putRow=async(a1,row)=>{const r=await rawPut(a1,row);logw(a1.split("!")[0],"更新",a1.split("!")[1]+" → "+row.filter(x=>x!=="").join(" / "));return r};
 const todayStr=()=>{const d=today();return `${d.getFullYear()}/${p2(d.getMonth()+1)}/${p2(d.getDate())}`};
 const getRow=a1=>api(`/values/${enc(a1)}`);
-const failMsg=e=>e.message==="noedit"?"書き込み権限がありません。管理者にスプレッドシートの編集権限を依頼してください。":e.message==="expired"?"ログインの有効期限が切れました。再ログインしてください。":"保存できませんでした。もう一度お試しください。";
+const failMsg=e=>e.message==="noedit-all"?"全社タスク管理シートの編集権限がありません。管理者に編集権限を依頼してください。":e.message==="noedit"?"書き込み権限がありません。管理者にスプレッドシートの編集権限を依頼してください。":e.message==="expired"?"ログインの有効期限が切れました。再ログインしてください。":"保存できませんでした。もう一度お試しください。";
 const cut=(v,n)=>String(v==null?"":v).slice(0,n||1000);
 
 const SL_ST=["新規","接触済","提案中","見積提出","受注","見送り"];
+const WD="日月火水木金土";
+const dowStr=v=>{const m=String(v||"").match(/(\d{4})-(\d{1,2})-(\d{1,2})/);if(!m)return String(v||"");const d=new Date(+m[1],m[2]-1,+m[3]);return `${m[1]}/${p2(+m[2])}/${p2(+m[3])}(${WD[d.getDay()]})`};
+const TASKSHEET={main:{id:()=>CFG.SHEET_ID,label:"タスク"},all:{id:()=>CFG.COMPANY_SHEET_ID,label:"全社タスク"}};
+async function tkApi(sk,path,opt){
+ if(Date.now()>S.exp){S.status="expired";S.msg="ログインの有効期限が切れました。";render();throw new Error("expired")}
+ const r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+TASKSHEET[sk].id()+path,Object.assign({headers:{Authorization:"Bearer "+S.token,"Content-Type":"application/json"}},opt||{}));
+ if(r.status===401){S.status="expired";render();throw new Error("expired")}
+ if(r.status===403)throw new Error(sk==="all"?"noedit-all":"noedit");
+ if(!r.ok)throw new Error("http"+r.status);return r.json();
+}
+const tkPut=(sk,a1,row)=>tkApi(sk,`/values/${enc("タスク!"+a1)}?valueInputOption=RAW`,{method:"PUT",body:JSON.stringify({values:[row]})});
 const FORMS={
+ taskEdit:{title:"タスクを更新する",btn:"保存する",req:["タスク"],
+  fields:[["状態","select",["未着手","対応中","完了","不要"]],["期限","date"],["タスク","area"],["担当","text"],["メモ","area"]],
+  save:async(v,ctx)=>{
+   const cur=await tkApi(ctx.sk,`/values/${enc("タスク!A"+ctx.row+":I"+ctx.row)}`),c=(cur.values||[[]])[0];
+   if((c[3]||"")!==ctx.task)throw new Error("stale");
+   const nd=v["期限"]?dowStr(v["期限"]):(c[0]||"");
+   await tkPut(ctx.sk,`A${ctx.row}`,[nd]);
+   await tkPut(ctx.sk,`D${ctx.row}:F${ctx.row}`,[cut(v["タスク"],500),cut(v["担当"],100),v["状態"]]);
+   await tkPut(ctx.sk,`I${ctx.row}`,[cut(v["メモ"],1000)]);
+   logw(TASKSHEET[ctx.sk].label,"更新",`${cut(v["タスク"],60)} → ${v["状態"]}`);
+  }},
  approval:{title:"承認を申請する",btn:"申請する",req:["件名"],
   fields:[["種別","select",["見積・請求書","経費・支払い","制作物の公開・納品","案件のステージ変更・受注"]],["件名","text"],["関連案件","pj"],["金額（税抜・円）","text"],["内容・リンク","area"]],
   save:v=>appendRow("承認",["AP-"+stamp(),nowStr(),v["種別"],cut(v["件名"],200),v["関連案件"],numOrEmpty(v["金額（税抜・円）"]),S.user,cut(v["内容・リンク"],2000)])},
@@ -440,6 +462,19 @@ function vWorks(){
  const col=st=>{let it=list.filter(r=>(r["ステージ"]||"素材待ち")===st).sort((a,b)=>(dateOf(a["期限"])||new Date(9e12))-(dateOf(b["期限"])||new Date(9e12)));if(st==="納品")it=it.slice(-10).reverse();return `<div class="kcol"><h3>${{"素材待ち":"📥","制作中":"🎬","確認中":"👀","納品":"✅"}[st]} ${st} <span>${list.filter(r=>(r["ステージ"]||"素材待ち")===st).length}</span></h3>${it.map(card).join("")||'<p class="lock">なし</p>'}</div>`};
  return `<div class="sel"><button class="btn" data-form="work">＋ 制作物を追加</button><select id="wkw"><option value="all">全員の担当</option>${uniq(W,"担当").map(x=>`<option ${f.who===x?"selected":""}>${esc(x)}</option>`).join("")}</select><span class="note" style="margin:0">◀ ▶ でステージを進められます。納品は直近10件を表示します。</span></div><div class="kanban">${WK_ST.map(col).join("")}</div>`;
 }
+function openTask(sk,row){
+ const r=D()[sk==="all"?"alltasks":"tasks"].find(x=>x._row===row);if(!r)return;
+ openForm("taskEdit",{"状態":r["状態"]||"未着手","期限":(()=>{const d=dateOf(r["期限"]);return d?`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`:""})(),"タスク":r["タスク"],"担当":r["担当"],"メモ":r["メモ"]},{sk,row,task:r["タスク"]});
+ const h=$("#layer h2");if(h)h.textContent=(sk==="all"?"全社タスクを更新":"タスクを更新");
+}
+async function doneTask(sk,row){
+ const r=D()[sk==="all"?"alltasks":"tasks"].find(x=>x._row===row);if(!r)return;
+ try{
+  const cur=await tkApi(sk,`/values/${enc("タスク!D"+row+":D"+row)}`);
+  if((((cur.values||[[]])[0])||[])[0]!==r["タスク"]){toast("他の人が先に変更しました。最新を読み込みます");return load()}
+  await tkPut(sk,`F${row}`,["完了"]);logw(TASKSHEET[sk].label,"更新",cut(r["タスク"],60)+" → 完了");toast("完了にしました");await load();
+ }catch(e){toast(failMsg(e))}
+}
 function openWork(row){
  const r=D().works.find(x=>x._row===row);if(!r)return;
  openForm("workEdit",{"ステージ":r["ステージ"],"担当":r["担当"],"期限":r["期限"],"メモ":r["メモ"]},{row,id:r["ID"],by:r["記入者"]||S.user});
@@ -525,6 +560,8 @@ document.addEventListener("click",e=>{
  if(m=q("[data-acc]")){const [r,st]=m.dataset.acc.split(":");doAcc(+r,st);return}
  if(m=q("[data-paid]")){const r=D().billing.find(x=>x._row===+m.dataset.paid);if(r){openForm("paid",{"入金日":todayStr()},{row:r._row,id:r["ID"]});const h=$("#layer h2");if(h)h.textContent=(r["請求先"]||"")+" "+yen(num(r["金額（税抜・円）"])||0)+" の入金"}return}
  if(m=q("[data-wmove]")){const [r,d]=m.dataset.wmove.split(":");moveWork(+r,+d);return}
+ if(m=q("[data-tedit]")){const [k,r]=m.dataset.tedit.split(":");openTask(k,+r);return}
+ if(m=q("[data-tdone]")){const [k,r]=m.dataset.tdone.split(":");doneTask(k,+r);return}
  if(m=q("[data-wedit]")){openWork(+m.dataset.wedit);return}
  if(q("[data-daily]")){openDaily();return}
  if(m=q("[data-sgo]")){const k=m.dataset.sgo,mp={projects:"pj",leads:"ld",tasks:"tk",sales:"sl"};if(mp[k])S[mp[k]].q=S.gq;go(k);return}
