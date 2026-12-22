@@ -5,7 +5,7 @@
 if(!CFG.HR_SHEET_ID)return;
 const HR={ok:false,tab:"rec",st:"open",rec:[],mem:[],onb:[],note:[],who:"",ctx:null};
 const ST=["応募","書類選考","カジュアル面談","面接","内定","承諾","見送り","辞退"],ENDED=["承諾","見送り","辞退"];
-const ONB=["Googleアカウントの発行","Slackへの招待","ろかワークスの利用承認","契約書の締結","PC・備品の準備","初日の説明と顔合わせ"];
+const ONB=["Googleアカウントの発行","Slackへの招待","ろかわーくすの利用承認","契約書の締結","PC・備品の準備","初日の説明と顔合わせ"];
 /* 評価の4項目と合否ラインは「採用・カジュアル面談 評価基準書（事業開発ver）」のとおり */
 const SC=["自走力・仮説思考","カルチャー・GIVE精神","推しへの解像度・熱量","テキスト・リモート適性"];
 const judge=v=>{const n=SC.map(k=>+v[k]||0);if(n.some(x=>!x))return["","未評価"];const t=n.reduce((a,b)=>a+b,0);

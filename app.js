@@ -532,11 +532,11 @@ const VIEWS={calendar:vCalendar,dashboard:vDashboard,projects:vProjects,leads:vL
 
 function gateView(){
  const st=S.status==="stopped";
- return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>🌉</i><div style="text-align:left"><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div><h2 style="margin:12px 0">${st?"このアカウントは利用停止中です":"アカウントの承認待ちです"}</h2><p>${st?"利用したい場合は、代表の滝本に連絡してください。":"利用申請を送りました。代表が承認すると、自動で使えるようになります（この画面は1分ごとに確認します）。急ぐときは滝本に連絡してください。"}</p><p class="note">ログイン中: ${esc(S.user)}</p><button class="btn o" id="logoutBtn">ログアウト</button></div></div>`;
+ return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>🌉</i><div style="text-align:left"><b>ろかわーくす</b><small>社内統合システム</small></div></div><h2 style="margin:12px 0">${st?"このアカウントは利用停止中です":"アカウントの承認待ちです"}</h2><p>${st?"利用したい場合は、代表の滝本に連絡してください。":"利用申請を送りました。代表が承認すると、自動で使えるようになります（この画面は1分ごとに確認します）。急ぐときは滝本に連絡してください。"}</p><p class="note">ログイン中: ${esc(S.user)}</p><button class="btn o" id="logoutBtn">ログアウト</button></div></div>`;
 }
 function loginView(){
  const m={noconfig:"設定ファイル（config.js）に、GoogleのOAuthクライアントIDがまだ入っていません。README の手順で設定してください。",denied:"このアカウントには、スプレッドシートの閲覧権限がありません。管理者に、シートの共有を依頼してください。",error:S.msg,expired:S.msg,login:S.msg}[S.status]||"";
- return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>🌉</i><div style="text-align:left"><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div><p style="margin:12px 0">会社のGoogleアカウントでログインしてください。スプレッドシートを見られる人だけが使えます。</p>${m?`<p class="lock" style="color:var(--crit)">${esc(m)}</p>`:""}${S.status==="noconfig"?"":`<button class="btn" id="loginBtn">Googleでログイン</button>`}${S.status==="denied"?`<p class="note">ログイン中: ${esc(S.user)} <button class="btn o sm" id="logoutBtn">別のアカウントで入る</button></p>`:""}</div></div>`;
+ return `<div class="login"><div class="card"><div class="brand" style="justify-content:center"><i>🌉</i><div style="text-align:left"><b>ろかわーくす</b><small>社内統合システム</small></div></div><p style="margin:12px 0">会社のGoogleアカウントでログインしてください。スプレッドシートを見られる人だけが使えます。</p>${m?`<p class="lock" style="color:var(--crit)">${esc(m)}</p>`:""}${S.status==="noconfig"?"":`<button class="btn" id="loginBtn">Googleでログイン</button>`}${S.status==="denied"?`<p class="note">ログイン中: ${esc(S.user)} <button class="btn o sm" id="logoutBtn">別のアカウントで入る</button></p>`:""}</div></div>`;
 }
 function render(){
  const root=$("#root");
@@ -544,7 +544,7 @@ function render(){
  if(S.status==="pending"||S.status==="stopped"){root.innerHTML=gateView();return}
  if((S.view==="admin"||S.view==="history")&&!isAdmin())S.view="dashboard";
  const ok=S.data;
- root.innerHTML=`<div class="app"><nav class="side"><div class="brand"><i>🌉</i><div><b>Local Bridge Works</b><small>社内統合システム（仮称）</small></div></div>${navHtml()}<div class="grp">データ</div><a class="nav" href="${SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">スプレッドシートを開く</a></nav>
+ root.innerHTML=`<div class="app"><nav class="side"><div class="brand"><i>🌉</i><div><b>ろかわーくす</b><small>社内統合システム</small></div></div>${navHtml()}<div class="grp">データ</div><a class="nav" href="${SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">スプレッドシートを開く</a></nav>
  <div class="main"><header class="top"><h1>${TITLE[S.view]}</h1><input id="gq" class="gq" placeholder="🔎 全体検索" value="${esc(S.gq)}" autocomplete="off"><span class="who">更新 ${esc(fmtAt())}${S.status==="busy"?"（読み込み中…）":""} <button class="btn o sm" id="reload">今すぐ更新</button></span><span class="who">${esc(S.user)} <button class="btn o sm" id="logoutBtn">ログアウト</button></span></header>
  <main class="body" id="view">${S.status==="expired"?`<div class="banner"><span>${esc(S.msg)}</span><button class="btn sm" id="loginBtn">再ログイン</button></div>`:""}${S.status==="error"&&S.msg?`<div class="banner"><span>${esc(S.msg)}</span></div>`:""}${ok?VIEWS[S.view]():'<div class="card">読み込み中…</div>'}</main></div></div>`;
 }
