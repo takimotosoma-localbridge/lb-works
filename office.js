@@ -241,12 +241,18 @@ function vRally(){
 }
 function vLocaid(){
  const all=O.d.locaid,t=r=>+(dateOf(r["取得日"])||0),last=Math.max(0,...all.map(t)),R=all.filter(r=>t(r)===last);
+ const days=[...new Set(all.map(t).filter(Boolean))].sort((a,b)=>a-b),prev=days.length>1?days[days.length-2]:0;
+ const val=(d,k,item)=>all.filter(r=>t(r)===d&&r["区分"]===k&&(item===null||r["項目"]===item)).reduce((a,r)=>a+(num(r["人数"])||0),0);
+ const dl=d=>{const x=new Date(d);return (x.getMonth()+1)+"/"+x.getDate()},sign=v=>v>0?"+"+v:v<0?String(v):"±0";
+ const recent=days.slice(-30),peak=Math.max(1,...recent.map(d=>val(d,"登録",null)));
+ const trend=recent.length?`<div class="card wrap" style="margin-bottom:14px"><h2>登録者の推移</h2><table class="tbl"><thead><tr><th>取得日</th><th>登録者</th><th>前回比</th><th>プロフィール入力済み</th><th style="width:45%"></th></tr></thead><tbody>${recent.map((d,i)=>{const v=val(d,"登録",null);return `<tr><td>${dl(d)}</td><td>${v}名</td><td>${i?sign(v-val(recent[i-1],"登録",null)):"—"}</td><td>${val(d,"登録","プロフィール入力済み")}名</td><td><div class="bar"><i style="width:${Math.round(v/peak*100)}%"></i></div></td></tr>`}).reverse().join("")}</tbody></table></div>`:"";
+ const diff=(k,rows)=>{if(!prev)return "";const c=rows.map(([item,v])=>[item,v-val(prev,k,item)]).filter(x=>x[1]);return `<p class="note">${dl(prev)}から：${c.length?c.map(([item,v])=>`${esc(item)} ${sign(v)}`).join("／"):"増減なし"}</p>`};
  const of=k=>R.filter(r=>r["区分"]===k).map(r=>[r["項目"],num(r["人数"])||0]);
  const total=of("登録").reduce((a,[,n])=>a+n,0),none=l=>l==="未回答"||l==="回答しない";
- const card=(k,rows)=>`<div class="card"><h2>${k}</h2>${rows.length?hb(rows,Math.max(1,...rows.map(x=>x[1]))):'<p class="lock">記録がありません。</p>'}</div>`;
+ const card=(k,rows)=>`<div class="card"><h2>${k}</h2>${rows.length?hb(rows,Math.max(1,...rows.map(x=>x[1])))+diff(k==="登録の状態"?"登録":k,rows):'<p class="lock">記録がありません。</p>'}</div>`;
  const age=["10代","20代","30代","40代","50代","60代","70代","80代以上","未回答"];
  return bar("locaid",`<a class="btn o sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://locamap.localbridge.jp/admin/loca-users">ろかべーすを開く</a>`,"人数の集計だけを記録します。名前や連絡先は入れません。自動取り込みはまだありません。")+
- (R.length?`<p class="note">${esc(R[0]["取得日"])} 時点　登録者 ${total}名（社内・テスト用の登録を含む可能性があります）</p>`:"")+
+ (R.length?`<p class="note">${esc(R[0]["取得日"])} 時点　登録者 ${total}名（社内・テスト用の登録を含む可能性があります）</p>`:"")+trend+
  `<div class="grid eq">${card("登録の状態",of("登録"))}${card("ログイン方法",of("ログイン方法"))}${card("年代",of("年代").sort((a,b)=>age.indexOf(a[0])-age.indexOf(b[0])))}${card("性別",of("性別"))}${card("都道府県",of("都道府県").sort((a,b)=>none(a[0])-none(b[0])||b[1]-a[1]))}</div>`;
 }
 function vSeal(){
