@@ -86,3 +86,48 @@ VIEWS.sales=()=>{
  D().sales.filter(r=>r["案件名"]).forEach(r=>{h=h.replace(`data-sales="${r._row}"><td>`,()=>`data-sales="${r._row}"><td><div class="lock">📁 ${esc(r["案件名"])}</div>`)});
  return h;
 };
+
+// 案件の編集。変えた項目のセルだけを書き換える
+const PJ_EDIT=["ステージ","区分","担当","相手先","次のアクション","期限","実施時期","想定金額（税抜・円）","直近の動き","Slack","関連資料"];
+const PJ_AREA=["相手先","次のアクション","直近の動き"],PJ_AMT="想定金額（税抜・円）";
+// 入力欄に出る形にそろえる（開いたときと比べて、変えた項目を見分ける）
+function pjInput(k,raw){
+ const s=String(raw==null?"":raw).replace(/\r\n?/g,"\n").trim();
+ if(k==="期限"){const d=dateOf(s);return d?`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`:""}
+ if(k===PJ_AMT)return s.replace(/[^\d]/g,"");
+ return s;
+}
+function openPjEdit(i){
+ const p=D().projects[i];if(!p)return;
+ const keys=PJ_EDIT.filter(k=>k in p),init={};keys.forEach(k=>init[k]=pjInput(k,p[k]));
+ const sel=(k,base)=>[...new Set([init[k],...base,...uniq(D().projects,k)])];
+ FORMS.pjEdit={title:p["案件名"],btn:"保存する",req:[],
+  fields:keys.map(k=>k==="ステージ"?[k,"select",sel(k,["リード","初回面談済","提案中","見積・予算化待ち","準備中","実施中","完了"])]:k==="区分"?[k,"select",sel(k,[])]:[k,k==="期限"?"date":PJ_AREA.includes(k)?"area":"text"]),
+  check:v=>v[PJ_AMT]&&v[PJ_AMT]!==init[PJ_AMT]&&isNaN(num(v[PJ_AMT]))?"金額は数字で入力してください。":["Slack","関連資料"].some(k=>v[k]&&v[k]!==init[k]&&!safeUrl(v[k]))?"リンクは https:// で始まるURLを入力してください。":"",
+  save:v=>savePj(p["案件名"],init,v)};
+ openForm("pjEdit",init);
+}
+async function savePj(name,init,v){
+ const changed=Object.keys(init).filter(k=>v[k]!==init[k]);
+ if(!changed.length)return;
+ const vals=(await getRow("案件一覧!A1:M200")).values||[],h=(vals[0]||[]).map(x=>String(x).trim()),nameCol=h.indexOf("案件名");
+ const hit=vals.map((r,i)=>String(r[nameCol]||"").trim()===name?i:-1).filter(i=>i>0);
+ if(hit.length!==1)throw new Error("stale");
+ const row=vals[hit[0]],data=[],log=[];
+ const cell=(k,val)=>{const c=h.indexOf(k);if(c<0)throw new Error("stale");data.push({range:`案件一覧!${String.fromCharCode(65+c)}${hit[0]+1}`,values:[[val]]})};
+ changed.forEach(k=>{
+  // 開いた後に他の人が同じ項目を変えていたら、上書きしない
+  if(pjInput(k,row[h.indexOf(k)])!==init[k])throw new Error("stale");
+  const val=k==="期限"?slash(v[k]):k===PJ_AMT&&v[k]?num(v[k]):cut(v[k],45000);
+  cell(k,val);log.push(`${k}: ${cut(row[h.indexOf(k)]||"（空欄）",40)} → ${cut(val===""?"（空欄）":val,40)}`);
+ });
+ if(h.includes("最終更新"))cell("最終更新",todayStr());
+ await api("/values:batchUpdate",{method:"POST",body:JSON.stringify({valueInputOption:"RAW",data})});
+ logw("案件一覧","更新",`${name}　${log.join(" / ")}`);
+}
+const openPjView=openPj;
+openPj=function(i){
+ openPjView(i);if(!D().projects[i])return;
+ $("#layer .acts").insertAdjacentHTML("afterbegin",`<button class="btn" data-pjedit="${i}">編集する</button>`);
+};
+document.addEventListener("click",e=>{const m=e.target.closest("[data-pjedit]");if(m)openPjEdit(+m.dataset.pjedit)});
